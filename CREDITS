@@ -1,0 +1,12 @@
+Colony World — sound credits (v0.15)
+
+All game audio is generated at run time with the Web Audio API
+(procedural oscillators, filtered noise and Karplus–Strong plucks).
+
+No third-party sample packs, recordings or sound fonts are shipped
+in this version. There are no audio asset files to license.
+
+If later versions add files, they will be listed here only after the
+license is verified as CC0, with source URL, author and license name.
+
+Code: src/audio.js

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1b2a1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Colony World</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud">
+  <div id="topbar">
+    <div id="clock"><b id="c-time">06:30</b><span id="c-day">Day 1</span></div>
+    <div id="env"><span id="c-weather">Clear</span><span id="c-temp">14°C</span></div>
+    <div id="speed">
+      <button data-speed="0" title="Pause">❚❚</button><button data-speed="1" class="on">▶</button><button data-speed="2">▶▶</button><button data-speed="3">▶▶▶</button><button id="fog-btn" class="on" title="Fog of war (V)">👁</button><button id="rally-btn" title="Rally (fight instead of flee)">⚔</button><button id="audio-btn" title="Sound">🔊</button><button id="log-btn" title="Colony log">📜</button>
+    </div>
+  </div>
+  <div id="audio-pop" class="hidden"></div>
+  <div id="pawnbar"></div>
+  <div id="panel" class="hidden"></div>
+  <div id="letters"></div>
+  <div id="trade" class="hidden">
+    <header><b>Trade</b><button type="button" class="px" id="trade-x">×</button></header>
+    <p class="sub" id="trade-hint"></p>
+    <div class="trade-cols">
+      <div><h4>Their goods</h4><div id="trade-theirs"></div></div>
+      <div><h4>Your stockpile</h4><div id="trade-ours"></div></div>
+    </div>
+    <div id="trade-deal"><span>You offer <b id="trade-credit">0</b></span><span>for <b id="trade-pay">0</b></span></div>
+    <p id="trade-msg"></p>
+    <button type="button" id="trade-ok" disabled>Confirm deal</button>
+  </div>
+  <div id="log"></div>
+  <div id="colonylog" class="hidden"></div>
+  <div id="perf" class="hidden"></div>
+  <div id="toolbar">
+    <button data-tool="select" class="on"><i>☝</i>Select</button>
+    <button data-tool="chop"><i>🪓</i>Chop</button>
+    <button data-tool="forage"><i>🫐</i>Forage</button>
+    <button data-tool="hunt"><i>🏹</i>Hunt</button>
+    <button data-tool="mine"><i>⛏</i>Mine</button>
+    <button data-tool="grow"><i>🌱</i>Grow</button>
+    <button data-tool="stock"><i>📦</i>Stockpile</button>
+    <button data-tool="wall"><i>🧱</i>Wall</button>
+    <button data-tool="shelter"><i>🛖</i>Shelter</button>
+    <button data-tool="bed"><i>🛏</i>Bed</button>
+    <button data-tool="butcher"><i>🔪</i>Butcher</button>
+    <button data-tool="hearth"><i>♨</i>Hearth</button>
+    <button data-tool="grave"><i>🪦</i>Graveyard</button>
+    <button data-tool="cancel"><i>✖</i>Cancel</button>
+    <button data-tool="colony"><i>☰</i>Menu</button>
+  </div>
+  <div id="hint"></div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
