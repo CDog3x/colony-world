@@ -123,6 +123,7 @@ export class World {
       if (this.terrain[i] === T.ROCK || this.terrain[i] <= T.SHALLOW) this.terrain[i] = T.GRASS;
     }
     this.addThing({ kind: K.FIRE, x: sx, y: sy, fuel: 1 });
+    this.ensureStartingBeds(3);
     // Starting stockpile.
     for (let y = sy - 3; y <= sy - 1; y++) for (let x = sx - 6; x <= sx - 3; x++) this.zone[this.idx(x, y)] = 1;
     this.addItem(ITEM.MEAL, sx - 6, sy - 3, 18);
@@ -131,6 +132,29 @@ export class World {
     this.addItem(ITEM.BERRY, sx - 3, sy - 3, 10);
     this.computeShade(0, 0, this.W - 1, this.H - 1);
     this.markAllDirty();
+  }
+
+
+  // v0.16-a: a bedroll per starting colonist, in a row just south of the fire.
+  ensureStartingBeds(n = 3) {
+    const have = this.things.filter(t => t.alive && t.kind === K.BED).length;
+    if (have >= n) return;
+    const sx = this.start.x, sy = this.start.y;
+    // South-east of the fire: clear of the starting shelter (north, y <= sy-1),
+    // the grow zone (west), the stockpile, and the granite drop at (sx, sy+2).
+    const spots = [];
+    for (let i = 0; i < n; i++) spots.push([sx + 2, sy + 1 + i]);
+    for (let y = sy + 1; y <= sy + 4; y++) for (let x = sx + 2; x <= sx + 4; x++) spots.push([x, y]);
+    for (const x of [sx, sx + 1, sx + 3]) spots.push([x, sy + 3]);
+    let need = n - have;
+    const seen = new Set();
+    for (const [x, y] of spots) {
+      if (need <= 0) break;
+      const k = x + ',' + y;
+      if (seen.has(k) || !this.inb(x, y)) continue;
+      seen.add(k);
+      if (this.addThing({ kind: K.BED, x, y })) need--;
+    }
   }
 
   computeShade(x0, y0, x1, y1) {

@@ -8,7 +8,7 @@ import { openCreator, loadColonists } from './create.js';
 import { makePawn } from './sprites.js';
 import { paintEmbers } from './deathart.js';
 import { openMenu } from './menu.js';
-import { audio, audioControlsHTML, bindAudioControls } from './audio.js';
+import { audio } from './audio.js';
 import { snapshot, restore, restoreFog, encode, encodeSync, decode, getSlot, putSlot, putSlotSync, listSlots, metaOf } from './save.js';
 import { RACES, TRAITS, SKILLS, SKILL_KEYS, xpNeed, MAX_LEVEL } from './people.js';
 
@@ -151,11 +151,8 @@ document.querySelectorAll('#speed button[data-speed]').forEach(b => b.onclick = 
 const rallyBtn = document.getElementById('rally-btn');
 if (rallyBtn) rallyBtn.onclick = ev => { ev.stopPropagation(); if (sim.rallyNow()) hint('The colony rallies.'); else hint('No threat in sight.'); updateHUD(); };
 const audioBtn = document.getElementById('audio-btn');
-const audioPop = document.getElementById('audio-pop');
-if (audioPop) { audioPop.innerHTML = audioControlsHTML(); bindAudioControls(audioPop); }
-if (audioBtn) audioBtn.onclick = ev => { ev.stopPropagation(); audio.unlock(); if (ev.shiftKey) { audio.setMute(!audio.mute); if (audioPop) audioPop.classList.add('hidden'); } else if (audioPop) audioPop.classList.toggle('hidden'); updateHUD(); };
+if (audioBtn) audioBtn.onclick = ev => { ev.stopPropagation(); audio.unlock(); audio.setMute(!audio.mute); updateHUD(); };
 document.addEventListener('pointerdown', ev => {
-  if (audioPop && !audioPop.classList.contains('hidden') && !ev.target.closest('#audio-pop, #audio-btn')) audioPop.classList.add('hidden');
   if (ev.target.closest('#hud button, #toolbar button, #panel button, #trade button, #lost-screen button, #menu button, #letters button')) audio.ui('tap');
 }, true);
 const HINTS = { select: 'Tap a colonist, then tap the map to send them. Drag to pan, pinch to zoom.', chop: 'Drag over trees to mark them for chopping.', forage: 'Drag over berry bushes to forage them.', mine: 'Drag over granite to mine it.', grow: 'Drag to lay out a potato field.', stock: 'Drag to make a stockpile.', wall: 'Drag a rectangle: wooden walls go on its outline.', hunt: 'Tap a deer to mark its herd for hunting. Tap it again to call the hunt off.', shelter: 'Tap to place a 6×5 hut with a door and three bedrolls.', bed: 'Tap to place a bedroll.', butcher: 'Tap to place a butcher spot (2 tiles, 15 wood). Hunters\' carcasses are cut into raw meat there.', hearth: 'Tap to place a stone hearth (2 tiles, 20 wood + 20 granite). It cooks faster than a campfire, but only under a roof.', cancel: 'Drag to clear orders, zones and blueprints.', grave: 'Drag to mark a Graveyard. Colonists bury the dead here.' };

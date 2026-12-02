@@ -219,7 +219,4 @@ body.log-open #log { display:none; }
 .mn-audio .mn-vol input { flex:1; accent-color:#E0A646; }
 .mn-audio .mn-music { color:#BFB59E; font-size:13px; display:flex; gap:6px; align-items:center; flex:1 1 100%; }
 #audio-btn.muted { opacity:0.55; }
-#audio-pop { position:absolute; top:58px; right:10px; z-index:25; width:min(280px, calc(100% - 20px)); pointer-events:auto; }
-#audio-pop .mn-audio { background:rgba(22,28,22,0.94); color:#F1E7D2; box-shadow:0 8px 24px rgba(0,0,0,0.4); }
-#audio-pop .mn-btn { background:rgba(231,194,122,0.16); border:1px solid rgba(231,194,122,0.4); border-radius:10px; padding:6px 10px; color:#F1E7D2; }
 #rally-btn, #audio-btn, #log-btn, #fog-btn { letter-spacing:0; }

@@ -442,12 +442,12 @@ export class Visitors {
 
   save() {
     return { rng: this.rng.state(), nextId: this.nextId, nextTrader: this.nextTrader, nextWander: this.nextWander, wanderJittered: this.wanderJittered, party: this.party,
-      list: this.list.map(v => { const o = { ...v }; delete o.path; delete o.pathI; return o; }) };
+      list: this.list.map(v => ({ ...v })) };
   }
   load(d) {
     if (!d) return;
     this.rng.setState(d.rng); this.nextId = d.nextId; this.nextTrader = d.nextTrader; this.nextWander = d.nextWander;
     this.wanderJittered = !!d.wanderJittered; this.party = d.party || 0;
-    this.list = (d.list || []).map(v => ({ ...v, path: null, pathI: 0, px: v.x, py: v.y }));
+    this.list = (d.list || []).map(v => ({ ...v, path: v.path || null, pathI: v.pathI || 0, px: v.px ?? v.x, py: v.py ?? v.y }));
   }
 }

@@ -341,6 +341,7 @@ export class Sim {
     const s = this.world.start;
     this.lost = false; this.watchingLost = false;
     this.pawns = (colonists || DEFAULT_COLONISTS).slice(0, 3).map((n, i) => this.makePawn(n, i, s.x - 1 + i, s.y + 1));
+    this.world.ensureStartingBeds(this.pawns.length);
     this.fallen = []; this.corpses = (this.corpses || []).filter(c => c.buried);
     this.res.clear(); this.letters = []; this.levelUps = []; this.pendingBP = [];
     if (this.visitors) this.visitors.list = this.visitors.list.filter(v => false);

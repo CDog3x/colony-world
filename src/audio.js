@@ -1,7 +1,9 @@
-// v0.15 real sound: procedural Web Audio beds, positional spots and UI.
-// Work stays off the frame path (a short interval drains a queue). No third-party samples.
+// v0.16-a quieter sound: procedural Web Audio, off by default. Work stays off the frame path.
 const VOICE_CAP = 12;
-const LS_MUTE = 'cw.audio.mute', LS_VOL = 'cw.audio.vol', LS_MUSIC = 'cw.audio.music';
+const LS_MUTE = 'cw.audio.mute', LS_VOL = 'cw.audio.vol', LS_MUSIC = 'cw.audio.music', LS_REV = 'cw.audio.rev';
+const AUDIO_REV = '16a';
+const MASTER_ATTEN = 10 ** (-12 / 20); // about -12 dB versus v0.15
+
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ls = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
@@ -24,7 +26,8 @@ export class GameAudio {
     this.VOICE_CAP = VOICE_CAP;
     this.ctx = null;
     this.unlocked = false;
-    this.mute = ls(LS_MUTE, '0') === '1';
+    this.migratePrefs();
+    this.mute = ls(LS_MUTE, '1') === '1'; // off unless the player has turned it on after the v0.16 migrate
     this.vol = clamp(parseFloat(ls(LS_VOL, '0.7')), 0, 1);
     this.musicOn = ls(LS_MUSIC, '0') === '1'; // off by default
     this.hidden = typeof document !== 'undefined' && document.hidden;
@@ -62,6 +65,12 @@ export class GameAudio {
       }
     });
   }
+  migratePrefs() {
+    if (ls(LS_REV, '') === AUDIO_REV) return;
+    lsSet(LS_MUTE, '1');
+    lsSet(LS_MUSIC, '0');
+    lsSet(LS_REV, AUDIO_REV);
+  }
   unlock() {
     if (this.unlocked && this.ctx && this.ctx.state !== 'closed') {
       if (this.ctx.state === 'suspended' && !this.hidden && !this.mute) this.ctx.resume().catch(() => {});
@@ -78,7 +87,7 @@ export class GameAudio {
     bus.connect(comp); comp.connect(master); master.connect(ctx.destination);
     this.master = master; this.comp = comp; this.bus = bus;
     this.musicGain = ctx.createGain(); this.musicGain.gain.value = 0; this.musicGain.connect(bus);
-    this.noise = this.makeNoise(2);
+    this.noise = this.makeNoise(12);
     this.unlocked = true;
     this.applyGain();
     this.startBeds();
@@ -89,7 +98,13 @@ export class GameAudio {
   makeNoise(sec) {
     const ctx = this.ctx, n = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
     let last = 0;
-    for (let i = 0; i < n; i++) { last = last * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = (Math.random() * 2 - 1) * 0.7 + last; }
+    for (let i = 0; i < n; i++) { last = last * 0.98 + (Math.random() * 2 - 1) * 0.02; d[i] = (Math.random() * 2 - 1) * 0.35 + last; }
+    // seamless loop: crossfade the wrap so beds do not click or show a period
+    const fade = Math.min(n >> 3, Math.floor(ctx.sampleRate * 0.35));
+    for (let i = 0; i < fade; i++) {
+      const w = i / fade, a = d[i], b = d[n - fade + i];
+      d[n - fade + i] = b * (1 - w) + a * w;
+    }
     return buf;
   }
   attach(sim, R) { this.sim = sim; this.R = R; this.hook(); }
@@ -104,11 +119,11 @@ export class GameAudio {
   }
   applyGain() {
     if (!this.master || !this.ctx) return;
-    const v = (this.mute || this.hidden) ? 0 : this.vol;
+    const v = (this.mute || this.hidden) ? 0 : this.vol * MASTER_ATTEN;
     const t = this.ctx.currentTime;
     this.master.gain.cancelScheduledValues(t);
-    this.master.gain.setTargetAtTime(v, t, 0.04);
-    if (this.musicGain) this.musicGain.gain.setTargetAtTime(this.musicOn && v > 0 ? 0.22 : 0, t, 0.2);
+    this.master.gain.setTargetAtTime(v, t, 0.06);
+    if (this.musicGain) this.musicGain.gain.setTargetAtTime(this.musicOn && v > 0 ? 0.12 : 0, t, 0.3);
   }
   setMute(m) { this.mute = !!m; lsSet(LS_MUTE, this.mute ? '1' : '0'); this.applyGain(); if (this.ctx && !this.mute && !this.hidden) this.ctx.resume().catch(() => {}); }
   setVol(v) { this.vol = clamp(v, 0, 1); lsSet(LS_VOL, String(this.vol)); this.applyGain(); }
@@ -202,9 +217,9 @@ export class GameAudio {
     const s = this.sim; if (!s || !s.hearing || !s.hearing.sounds) return;
     for (const q of s.hearing.sounds) {
       const k = q.kind;
-      if (k === 'step') { if (this.eventOk('step', q.src, 260)) this.event('step:' + surface(s, q.x, q.y), q.x, q.y, q.str, q.src); }
+      if (k === 'step') continue;
       else if (k === 'chop' || k === 'mine' || k === 'hammer' || k === 'hoe' || k === 'pick') {
-        if (this.eventOk(k, q.src, k === 'hammer' ? 180 : 220)) this.event(k, q.x, q.y, q.str, q.src);
+        if (this.eventOk(k, q.src, 6000)) this.event(k, q.x, q.y, q.str, q.src);
       }
     }
     // growls for hunting wolves that aren't already emitting
@@ -217,23 +232,27 @@ export class GameAudio {
   }
   startBeds() {
     if (this.beds || !this.ctx) return;
-    const bed = (type, freq, q, base) => {
+    const bed = (type, freq, q, base, am) => {
       const src = this.srcNoise(true), f = this.filt(type, freq, q), g = this.ctx.createGain();
-      g.gain.value = 0; src.connect(f); f.connect(g); g.connect(this.bus); src.start();
+      g.gain.value = 0; src.connect(f);
+      let last = f;
+      if (am) {
+        const amG = this.ctx.createGain(); amG.gain.value = 1;
+        const lfo = this.ctx.createOscillator(), lg = this.ctx.createGain();
+        lfo.frequency.value = am; lg.gain.value = 0.25;
+        lfo.connect(lg); lg.connect(amG.gain); lfo.start();
+        f.connect(amG); last = amG;
+      }
+      last.connect(g); g.connect(this.bus); src.start();
       return { src, f, g, base: base || 0 };
     };
     this.beds = {
-      rain: bed('highpass', 1800, 0.7, 0.10),
-      wind: bed('lowpass', 380, 0.6, 0.05),
-      snow: bed('lowpass', 900, 0.5, 0.04),
-      stream: bed('bandpass', 620, 1.1, 0.06),
-      crickets: bed('bandpass', 4200, 6, 0.035),
+      rain: bed('highpass', 1800, 0.7, 0.035),
+      wind: bed('lowpass', 380, 0.6, 0.018),
+      snow: bed('lowpass', 900, 0.5, 0.016),
+      stream: bed('bandpass', 620, 0.9, 0.022),
+      crickets: bed('bandpass', 4200, 4, 0.012, 8),
     };
-    // cricket AM
-    const lfo = this.ctx.createOscillator(), lg = this.ctx.createGain();
-    lfo.frequency.value = 14; lg.gain.value = 0.5;
-    lfo.connect(lg); lg.connect(this.beds.crickets.g.gain); lfo.start();
-    this.beds.crickets.lfo = lfo;
     this.beds.birdNext = 0;
   }
   waterNear() {
@@ -259,7 +278,7 @@ export class GameAudio {
     const winter = season === 3;
     const snow = s ? Math.max(s.snowCover || 0, winter && rain < 0.15 ? 0.2 : 0) : 0;
     const mute = !on || !this.live() ? 0 : 1;
-    const set = (b, v) => { b.g.gain.setTargetAtTime(Math.max(0, v) * mute * 0.9, t, 0.25); };
+    const set = (b, v) => { b.g.gain.setTargetAtTime(Math.max(0, v) * mute, t, 0.8); };
     set(this.beds.rain, rain * this.beds.rain.base * 1.4);
     set(this.beds.wind, (0.25 + (winter ? 0.35 : 0.1) + rain * 0.3) * this.beds.wind.base);
     set(this.beds.snow, snow * (0.4 + (1 - rain)) * this.beds.snow.base);
@@ -268,9 +287,9 @@ export class GameAudio {
     set(this.beds.crickets, cricket);
     // sporadic daytime birds (spring/summer louder, winter nearly gone)
     if (mute && day && rain < 0.6 && this.ctx.currentTime >= this.beds.birdNext) {
-      const wait = 2.2 + Math.random() * (winter ? 10 : 5);
+      const wait = 10 + Math.random() * (winter ? 24 : 16);
       this.beds.birdNext = this.ctx.currentTime + wait;
-      if (season !== 3 || Math.random() < 0.25) this.playBird();
+      if (season !== 3 || Math.random() < 0.2) this.playBird();
     }
   }
   playBird() {
@@ -284,7 +303,7 @@ export class GameAudio {
       const f0 = 1800 + Math.random() * 2200, f1 = f0 * (0.85 + Math.random() * 0.4);
       const t0 = t + i * 0.09, d = 0.07 + Math.random() * 0.08;
       o.type = 'sine'; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(Math.max(200, f1), t0 + d);
-      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.045, t0 + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.02, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
       o.connect(g); g.connect(dest); o.start(t0); o.stop(t0 + d + 0.02);
       nodes.push(o, g);
     }
@@ -311,19 +330,14 @@ export class GameAudio {
   playSpot(kind, x, y, str, src) {
     if (!this.live()) return;
     const at = this.atten(x, y); if (at.g <= 0.01 && kind !== 'howl') return;
-    const min = { step: 220, 'step:grass': 220, 'step:snow': 240, 'step:floor': 220, chop: 160, mine: 180, hammer: 140, hoe: 200, pick: 200, cook: 700, fire: 1800, yip: 600, howl: 4000, growl: 2000, raider: 400, shout: 1500, deer: 350, fall: 800, twang: 200, draw: 400, wolf: 400, dig: 200 };
+    const min = { chop: 6000, mine: 6000, hammer: 6000, hoe: 8000, pick: 6000, cook: 5000, fire: 8000, yip: 4000, howl: 8000, growl: 8000, shout: 4000, fall: 2000, twang: 800, draw: 800, dig: 6000 };
     const k = kind === 'mine' && str && str < 0.4 ? 'dig' : kind;
-    if (!this.eventOk('play:' + k, src, min[k] || 200)) return;
-    const dest = this.out(at.g * (0.55 + 0.7 * (str || 0.5)), at.pan);
+    if (k === 'step' || k.startsWith('step:') || k === 'deer' || k === 'wolf' || k === 'raider' || k === 'drop') return;
+    if (!this.eventOk('play:' + k, src, min[k] || 800)) return;
+    const dest = this.out(at.g * (0.28 + 0.35 * (str || 0.5)), at.pan);
     const t0 = this.ctx.currentTime;
     let nodes = [], dur = 0.25, pri = 2, amp = 0.12;
-    const stepKind = k.startsWith('step:') ? k.slice(5) : (k === 'step' ? surface(this.sim, x, y) : null);
-    if (stepKind) {
-      if (stepKind === 'snow') nodes = this.burst(t0, 0.16, 0.09, dest, 'lowpass', 700, 0.7);
-      else if (stepKind === 'floor') nodes = this.burst(t0, 0.08, 0.08, dest, 'bandpass', 280, 0.8).concat(this.osc('sine', 140, t0, 0.06, 0.03, dest));
-      else nodes = this.burst(t0, 0.09, 0.07, dest, 'bandpass', 1100, 0.8);
-      dur = 0.18; pri = 1; amp = 0.06;
-    } else if (k === 'chop') {
+    if (k === 'chop') {
       nodes = this.burst(t0, 0.12, 0.22, dest, 'bandpass', 500, 1).concat(this.osc('sine', 90, t0, 0.1, 0.12, dest));
       dur = 0.2; pri = 3; amp = 0.2;
     } else if (k === 'mine') {
@@ -408,25 +422,18 @@ export class GameAudio {
     if (!this.ctx) return;
     const dest = this.out(1, 0), t0 = this.ctx.currentTime;
     let nodes = [], dur = 0.2, pri = 4, amp = 0.1;
-    if (kind === 'tap') {
-      nodes = this.burst(t0, 0.05, 0.05, dest, 'bandpass', 1800, 1).concat(this.osc('sine', 880, t0, 0.04, 0.03, dest));
-      dur = 0.08; pri = 2; amp = 0.04;
-    } else if (kind === 'alert') {
-      nodes = this.osc('sine', 660, t0, 0.16, 0.07, dest).concat(this.osc('sine', 880, t0 + 0.09, 0.18, 0.06, dest));
-      dur = 0.32; pri = 5; amp = 0.08;
-    } else if (kind === 'danger') {
-      nodes = this.osc('triangle', 392, t0, 0.22, 0.09, dest).concat(this.osc('triangle', 311, t0 + 0.12, 0.28, 0.08, dest));
-      dur = 0.42; pri = 6; amp = 0.1;
-    } else if (kind === 'level') {
-      nodes = this.osc('sine', 523, t0, 0.15, 0.06, dest).concat(this.osc('sine', 659, t0 + 0.1, 0.16, 0.06, dest)).concat(this.osc('sine', 784, t0 + 0.2, 0.28, 0.07, dest));
-      dur = 0.5; pri = 5; amp = 0.08;
+    if (kind === 'tap' || kind === 'alert' || kind === 'level') return; // no chime for routine events
+    else if (kind === 'danger') {
+      if (!this.eventOk('chime', null, 60000)) return; // at most one gentle chime per real minute
+      nodes = this.osc('sine', 330, t0, 0.28, 0.035, dest).concat(this.osc('sine', 247, t0 + 0.16, 0.32, 0.028, dest));
+      dur = 0.5; pri = 5; amp = 0.04;
     } else if (kind === 'trade') {
-      nodes = this.osc('sine', 784, t0, 0.12, 0.06, dest).concat(this.osc('sine', 1046, t0 + 0.08, 0.2, 0.07, dest));
-      dur = 0.3; pri = 5; amp = 0.08;
+      nodes = this.osc('sine', 784, t0, 0.12, 0.035, dest).concat(this.osc('sine', 1046, t0 + 0.08, 0.18, 0.04, dest));
+      dur = 0.3; pri = 5; amp = 0.05;
     } else if (kind === 'toll') {
       const bell = (f, dt, a) => this.osc('sine', f, t0 + dt, 1.6, a, dest).concat(this.osc('sine', f * 2.01, t0 + dt, 0.8, a * 0.3, dest));
-      nodes = bell(196, 0, 0.1).concat(bell(147, 0.55, 0.08));
-      dur = 2.2; pri = 6; amp = 0.12;
+      nodes = bell(196, 0, 0.055).concat(bell(147, 0.55, 0.04));
+      dur = 2.2; pri = 6; amp = 0.07;
     } else if (kind === 'ember') {
       this.emberOn = true; this.emberT = 0; return;
     } else if (kind === 'ember-off') {
@@ -436,9 +443,9 @@ export class GameAudio {
   }
   tickEmber() {
     if (!this.emberOn || !this.live()) return;
-    if (!this.eventOk('ember', null, 700)) return;
-    const dest = this.out(0.55, 0), t0 = this.ctx.currentTime;
-    const nodes = this.burst(t0, 0.45, 0.06, dest, 'bandpass', 700, 0.7);
+    if (!this.eventOk('ember', null, 1600)) return;
+    const dest = this.out(0.35, 0), t0 = this.ctx.currentTime;
+    const nodes = this.burst(t0, 0.5, 0.035, dest, 'bandpass', 700, 0.7);
     this.voice(nodes, 0.5, 1, 0.05);
   }
   tickMusic() {
@@ -462,7 +469,17 @@ export class GameAudio {
     this.voice(nodes, t0 - t + 0.8, 1, 0.05);
   }
   ember(on) { if (on) this.ui('ember'); else this.ui('ember-off'); }
+  // smoke: start n overlapping voices, ignoring throttle and distance, to prove the cap
+  testBurst(n) {
+    if (!this.unlock()) return { ok: false };
+    this.setMute(false);
+    const t0 = this.ctx.currentTime, dest = this.out(0.05, 0);
+    for (let i = 0; i < n; i++) this.voice(this.osc('sine', 200 + i * 20, t0, 0.2, 0.01, dest), 0.2, 1, 0.01);
+    this.prune();
+    return { ok: true, voices: this.voices.length, cap: this.VOICE_CAP, stolen: this.stats.stolen, plays: this.stats.plays };
+  }
 }
+
 
 export const audio = new GameAudio();
 
