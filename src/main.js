@@ -319,7 +319,7 @@ function updateHUD() {
   ensureFallenCards();
   if (sim.lost && !sim.watchingLost) showLostScreen();
   const rb = document.getElementById('rally-btn'); if (rb) rb.classList.toggle('on', !!(sim.rallying && sim.rallying()));
-  const ab = document.getElementById('audio-btn'); if (ab) { ab.classList.toggle('muted', audio.mute); ab.textContent = audio.mute ? '🔇' : '🔊'; ab.title = audio.mute ? 'Sound is off' : 'Sound'; }
+  const ab = document.getElementById('audio-btn'); if (ab) { ab.classList.toggle('muted', audio.mute); ab.textContent = audio.mute ? '🔇\uFE0E' : '🔊\uFE0E'; ab.title = audio.mute ? 'Sound is off' : 'Sound'; }
   const panel = $('panel'); const p = R.selected;
   if (p && p.kind) {
     const job = p.kind === 'trader' ? (p.st === 'trade' ? 'Ready to trade' : p.st === 'leave' ? 'Leaving' : 'Arriving') : p.kind === 'wanderer' ? (p.st === 'sit' ? 'Waiting' : p.st === 'leave' ? 'Leaving' : 'Approaching') : (p.downed ? 'Downed' : p.st === 'leave' ? 'Fleeing' : p.detected ? 'Raiding' : 'In the trees');

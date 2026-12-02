@@ -18,7 +18,7 @@ const M0 = [184, 190, 206], U = [238, 240, 246], O = U;
 const MP = [[0, [78, 92, 140], [30, 38, 74]], [4.6, [78, 92, 140], [30, 38, 74]], [5.5, [214, 174, 190], [116, 100, 140]], [6.3, [246, 216, 164], [172, 140, 122]],
   [7.6, [236, 236, 196], [150, 172, 150]], [16.4, [238, 234, 190], [152, 170, 146]], [17.7, [246, 216, 160], [176, 142, 116]], [18.7, [222, 186, 200], [126, 110, 150]],
   [19.6, [156, 140, 196], [72, 68, 124]], [20.6, [78, 92, 140], [30, 38, 74]], [24, [78, 92, 140], [30, 38, 74]]];
-const MG = 40; // mist margin (tiles) past the map edge, so the overview ring sits under the same mist
+export const MG = 40; // mist margin (tiles) past the map edge, so the overview ring sits under the same mist
 // tileable 64x64 fbm for the mist (built once; sampled bilinearly with drifting offsets)
 const NS = 64, NM = NS - 1, NZ = (() => { const a = new Float32Array(NS * NS), v = (x, y, p, sd) => hash2(((x % p) + p) % p, ((y % p) + p) % p, sd);
   for (let y = 0; y < NS; y++) for (let x = 0; x < NS; x++) { let s = 0, amp = 0.55, tot = 0;
@@ -186,7 +186,7 @@ export class Vision {
     const PL = [208, 214, 218], PD = [146, 156, 166], nk = lerp(1, 0.42, night); // pearly rain, darkened at night
     for (let j = 0; j < 3; j++) { L[j] = lerp(L[j], PL[j] * nk, rain * 0.75); D[j] = lerp(D[j], PD[j] * nk, rain * 0.7); }
     this.mistCol = L;
-    const amb = R.ambient(); for (let j = 0; j < 3; j++) { const q = Math.max(0.2, amb[j] / 255 * 0.96); L[j] = Math.min(255, L[j] / q); D[j] = Math.min(255, D[j] / q); } // the veil is lit by the light map later
+    const amb = R.ambient(0); for (let j = 0; j < 3; j++) { const q = Math.max(0.2, amb[j] / 255 * 0.96); L[j] = Math.min(255, L[j] / q); D[j] = Math.min(255, D[j] / q); } // the veil is lit by the light map later
     this.mistColPre = [lerp(D[0], L[0], 0.7), lerp(D[1], L[1], 0.7), lerp(D[2], L[2], 0.7)];
     const x0 = Math.max(-MG, Math.floor(wx0) - 2), y0 = Math.max(-MG, Math.floor(wy0) - 2), x1 = Math.min(W + MG - 1, Math.ceil(wx1) + 2), y1 = Math.min(H + MG - 1, Math.ceil(wy1) + 2);
     const d = this.mimg.data, m = this.aimg.data, QQ = this.QQ, SS = this.SS, hg = this.hgt, dx1 = t * 0.12, dy1 = t * 0.05, dx2 = -t * 0.035, dy2 = t * 0.02;

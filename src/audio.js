@@ -501,7 +501,7 @@ export function bindAudioControls(root) {
     if (r) { r.value = Math.round(audio.vol * 100); r.disabled = audio.mute; }
     if (m) m.checked = audio.musicOn;
     const hud = document.getElementById('audio-btn');
-    if (hud) { hud.classList.toggle('muted', audio.mute); hud.title = audio.mute ? 'Sound is off' : 'Sound'; hud.textContent = audio.mute ? '🔇' : '🔊'; }
+    if (hud) { hud.classList.toggle('muted', audio.mute); hud.title = audio.mute ? 'Sound is off' : 'Sound'; hud.textContent = audio.mute ? '🔇\uFE0E' : '🔊\uFE0E'; }
   };
   root.addEventListener('click', ev => {
     const b = ev.target.closest('[data-amute]'); if (!b) return;

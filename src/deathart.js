@@ -2,10 +2,14 @@
 // Numbers from Colony Systems win: graves[] carry race; half-dug pits persist in save.
 import { shade } from './sprites.js';
 import { lyingFrame, LIE } from './sprites.js';
+import { mound2, marker2 } from './polishart.js';
 
 export const GRAVE_COL = '#7E5FA6';
-export const GRAVE_FILL = 'rgba(126,95,166,0.16)';
-export const GRAVE_LINE = 'rgba(126,95,166,0.9)';
+// v0.16: the zone is quiet by default (the graves carry the read) and full strength only while the Graveyard tool is active or a zone tile is selected
+export const GRAVE_FILL = 'rgba(126,95,166,0.08)';
+export const GRAVE_LINE = 'rgba(126,95,166,0.45)';
+export const GRAVE_FILL_ON = 'rgba(126,95,166,0.16)';
+export const GRAVE_LINE_ON = 'rgba(126,95,166,0.9)';
 export const GRAVE_UNDER = 'rgba(20,14,24,0.35)';
 export const GRAVE_INNER = 'rgba(214,200,236,0.55)';
 const DEAD_NAME = 'rgba(168,163,144,0.85)';
@@ -109,19 +113,20 @@ export function drawMarker(g, sx, sy, Z, race, snow) {
 
 export function drawGrave(g, gr, sx, sy, Z, snow, filled) {
   if (!filled) drawPit(g, sx, sy, Z, gr.dug || 0, snow);
-  else { drawMound(g, sx, sy, Z, snow); drawMarker(g, sx, sy, Z, gr.race, snow); }
+  else { mound2(g, sx, sy, Z, snow); marker2(g, sx, sy, Z, gr.race, snow); } // v0.16: flat bed + a marker per race that reads by silhouette
 }
 
-export function drawGraveyardZone(g, w, toScreen, Z, x0, y0, x1, y1) {
+export function drawGraveyardZone(g, w, toScreen, Z, x0, y0, x1, y1, strong) {
+  const FILL = strong ? GRAVE_FILL_ON : GRAVE_FILL, LINE = strong ? GRAVE_LINE_ON : GRAVE_LINE;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     if (w.zone[w.idx(x, y)] !== 3) continue;
     const [sx, sy] = toScreen(x, y);
     const n = y > 0 && w.zone[w.idx(x, y - 1)] === 3, s = y < w.H - 1 && w.zone[w.idx(x, y + 1)] === 3;
     const e = x < w.W - 1 && w.zone[w.idx(x + 1, y)] === 3, ww = x > 0 && w.zone[w.idx(x - 1, y)] === 3;
-    g.fillStyle = GRAVE_FILL; g.fillRect(sx, sy, Z, Z);
+    g.fillStyle = FILL; g.fillRect(sx, sy, Z, Z);
     const edge = (x1s, y1s, x2s, y2s) => {
       g.strokeStyle = GRAVE_UNDER; g.lineWidth = 3; g.beginPath(); g.moveTo(x1s, y1s); g.lineTo(x2s, y2s); g.stroke();
-      g.strokeStyle = GRAVE_LINE; g.lineWidth = Math.max(1.5, Z * 0.045); g.beginPath(); g.moveTo(x1s, y1s); g.lineTo(x2s, y2s); g.stroke();
+      g.strokeStyle = LINE; g.lineWidth = Math.max(1.5, Z * 0.045); g.beginPath(); g.moveTo(x1s, y1s); g.lineTo(x2s, y2s); g.stroke();
     };
     if (!n) edge(sx, sy + 1.5, sx + Z, sy + 1.5);
     if (!s) edge(sx, sy + Z - 1.5, sx + Z, sy + Z - 1.5);
@@ -133,7 +138,7 @@ export function drawGraveyardZone(g, w, toScreen, Z, x0, y0, x1, y1) {
     if (!ww) { g.beginPath(); g.moveTo(sx + 4, sy + 3); g.lineTo(sx + 4, sy + Z - 3); g.stroke(); }
     if (!e) { g.beginPath(); g.moveTo(sx + Z - 4, sy + 3); g.lineTo(sx + Z - 4, sy + Z - 3); g.stroke(); }
     // corner posts at outer corners
-    g.fillStyle = GRAVE_LINE;
+    g.fillStyle = LINE;
     const post = (px, py) => { g.fillRect(px - 1.5, py - 1.5, 3, 3); };
     if (!n && !ww) post(sx + 1.5, sy + 1.5);
     if (!n && !e) post(sx + Z - 1.5, sy + 1.5);

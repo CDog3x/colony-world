@@ -9,11 +9,12 @@
 import { T, K, ITEM_INFO } from './world.js';
 import { makeAnimal, drawMeat, drawCarcass } from './animalart.js';
 import { valueNoise, hash2, clamp, lerp, smooth } from './noise.js';
-import { Vision } from './vision.js';
+import { Vision, MG as MG_V } from './vision.js';
 import { Sound } from './sound.js';
 import { Notice } from './notice.js';
 import { P, hex, makeTrees, makeBush, makeBoulder, makeGranite, makeCrops, makePawn, PAWN_OY, makeGlow, makeCanopyPattern, applyPalette, lyingFrame, LIE } from './sprites.js';
 import { MARK } from './visitorart.js';
+import * as POL from './polishart.js';
 import { paletteStep, lookFor, snowStageOf, FLAKE_HEX, FAR_FLAKE_HEX } from './seasonart.js';
 import { snowCap, bareTree, snowWall, snowRoof, drawSnowfall } from './seasonsprites.js';
 import { fogStage, makeField, applyFog, fogTree, fogLow, footMist, drawWisps, nightGrey, STAGE_D, FOG_GRADE } from './fogart.js';
@@ -39,8 +40,19 @@ function syncRamps(look) {
   LUSHP = (look && look.LUSH) ? look.LUSH : LUSH0;
 }
 // Ambient grade keyframes (palettes.md): night #5C6C9E, golden #FFD39A, day #FFF6E6
-const AMB = [[0, 0x5C, 0x6C, 0x9E], [4.6, 0x5C, 0x6C, 0x9E], [5.5, 0xB8, 0x98, 0xB0], [6.3, 0xFF, 0xD3, 0x9A], [7.6, 0xFF, 0xEE, 0xD6], [12, 0xFF, 0xF8, 0xEA],
+// Light versions: LV[0] is the v0.16-a grade, LV[1] the v0.16 polish (art/v016-polish.md #5 dusk, #7 dawn). The fog of war (v0.5.2) is locked:
+// never-seen land keeps lighting with LV[0] (see drawLight / keyLayers), so only explored ground takes the new keys.
+// amb: ambient keys (clock hours); gold/rose: [rise-start, rise-end, fall-start, fall-end] windows; fade: dusk amber soft-light fade;
+// dawn: [amber alpha scale, r, g, b] of the dawn amber key.
+const AMB_0 = [[0, 0x5C, 0x6C, 0x9E], [4.6, 0x5C, 0x6C, 0x9E], [5.5, 0xB8, 0x98, 0xB0], [6.3, 0xFF, 0xD3, 0x9A], [7.6, 0xFF, 0xEE, 0xD6], [12, 0xFF, 0xF8, 0xEA],
   [16.4, 0xFF, 0xEE, 0xD4], [17.7, 0xFF, 0xD8, 0xB0], [18.7, 0xDC, 0xAE, 0xD0], [19.6, 0x9C, 0x90, 0xCA], [20.6, 0x5C, 0x6C, 0x9E], [24, 0x5C, 0x6C, 0x9E]];
+const AMB_1 = [[0, 0x5C, 0x6C, 0x9E], [4.6, 0x5C, 0x6C, 0x9E], [5.5, 0xB8, 0x98, 0xB0], [6.3, 0xFF, 0xD3, 0x9A], [7.6, 0xFF, 0xEE, 0xD6], [12, 0xFF, 0xF8, 0xEA],
+  [16.4, 0xFF, 0xEE, 0xD4], [18.3, 0xFF, 0xD0, 0xA0], [19.3, 0xF2, 0xB4, 0xA4], [20.1, 0xA8, 0x94, 0xC4], [21.0, 0x5C, 0x6C, 0x9E], [24, 0x5C, 0x6C, 0x9E]];
+const LV = [
+  { amb: AMB_0, gold: [16.4, 17.7, 18.6, 19.6], rose: [18.0, 18.8, 19.5, 20.2], fade: [18.1, 18.9], dawn: [1, 255, 150, 78] },
+  { amb: AMB_1, gold: [16.8, 18.2, 19.3, 20.2], rose: [18.9, 19.6, 20.1, 20.8], fade: [18.9, 19.8], dawn: [0.6, 255, 170, 110] }]; // v0.16 #7: the dawn amber key is 40% weaker and pinker, so greens stay sage instead of olive
+const keyWindow = h => (h >= 16.4 && h < 21.1) || (h >= 5.0 && h < 7.9); // hours where LV[0] and LV[1] can differ
+const CAMP_PROPS = [[-1.0, -0.72, 0, -0.55], [1.0, -0.72, 0, 0.55], [-1.6, 0.2, 1, 0]]; // dx, dy from the fire centre (tiles), 0 = log seat / 1 = woodpile, angle
 const RAIN_AMB = [0xA4, 0xB4, 0xAA]; // rain grade: cool, slightly green so it doesn't go to grey soup
 const OUT = new Float32Array(3);
 function rampTo(pal, t, o) { t = t < 0 ? 0 : t > 1 ? 1 : t; let a, b, u; if (t < 0.5) { a = pal[0]; b = pal[1]; u = t * 2; } else { a = pal[1]; b = pal[2]; u = (t - 0.5) * 2; } o[0] = a[0] + (b[0] - a[0]) * u; o[1] = a[1] + (b[1] - a[1]) * u; o[2] = a[2] + (b[2] - a[2]) * u; }
@@ -55,7 +67,7 @@ export class Renderer {
     // Internal resolution: DPR capped at 2 and at ~1.25 MPx (ART-SPEC caps the long edge near 1080 px; we allow a bit more for crispness)
     this.scale = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt((innerWidth > 900 ? 2.6e6 : 1.25e6) / (innerWidth * innerHeight))); this.lightScale = 0.25;
     this.light = document.createElement('canvas'); this.lg = this.light.getContext('2d');
-    this.time = 0; this.rain = []; this.rainFar = []; this.splash = []; this.flies = []; this.smoke = [];
+    this.time = 0; this.cloudOn = true; this.rain = []; this.rainFar = []; this.splash = []; this.flies = []; this.smoke = [];
     this.S = 64; this._step = null; this._sn = -1; this._fogSt = 0; this.fogArtD = 0; this.look = null; this.farStale = false;
     this.fogField = makeField(this, valueNoise);
     this.syncLook(true);
@@ -102,7 +114,7 @@ export class Renderer {
     for (let i = 0; i < W * H; i++) rd[i] = Math.min(rd[i], 5);
     const texel = (t, wx, wy, m, f, h) => {
       switch (t) {
-        case T.GRASS: { const M = valueNoise(wx * 0.07, wy * 0.07, seed + 18), Mc = valueNoise(wx * 0.11 + 9, wy * 0.11, seed + 19); const bs = valueNoise(wx * 2.6 + wy * 1.1, wy * 6.5 - wx * 0.9, seed + 20); rampTo(PG, 0.34 + (M - 0.5) * 0.5 + (m - 0.5) * 0.5 + (f - 0.5) * 0.25 + (bs - 0.5) * 0.22, OUT); { const cool = smooth(0.55, 0.8, Mc) * 0.35; OUT[0] = lerp(OUT[0], OUT[0] * 0.78, cool); OUT[2] = lerp(OUT[2], OUT[2] * 1.25 + 6, cool); const warm = smooth(0.6, 0.85, 1 - Mc) * 0.3; OUT[0] = lerp(OUT[0], OUT[0] * 1.12 + 6, warm); OUT[1] = lerp(OUT[1], OUT[1] * 1.04, warm); } const dry = valueNoise(wx * 0.22, wy * 0.22, seed + 17); if (dry > 0.55) { const a = Math.min(0.5, (dry - 0.55) * 2.2); OUT[0] = lerp(OUT[0], 146, a); OUT[1] = lerp(OUT[1], 138, a); OUT[2] = lerp(OUT[2], 70, a); } break; }
+        case T.GRASS: { const M = valueNoise(wx * 0.07, wy * 0.07, seed + 18), Mc = valueNoise(wx * 0.11 + 9, wy * 0.11, seed + 19); const bs = valueNoise(wx * 2.6 + wy * 1.1, wy * 6.5 - wx * 0.9, seed + 20); rampTo(PG, 0.34 + (M - 0.5) * 0.5 + (m - 0.5) * 0.5 + (f - 0.5) * 0.25 + (bs - 0.5) * 0.22, OUT); { const cool = smooth(0.55, 0.8, Mc) * 0.35; OUT[0] = lerp(OUT[0], OUT[0] * 0.78, cool); OUT[2] = lerp(OUT[2], OUT[2] * 1.25 + 6, cool); const warm = smooth(0.6, 0.85, 1 - Mc) * 0.3; OUT[0] = lerp(OUT[0], OUT[0] * 1.12 + 6, warm); OUT[1] = lerp(OUT[1], OUT[1] * 1.04, warm); } const dry = valueNoise(wx * 0.22, wy * 0.22, seed + 17); if (dry > 0.55) { const a = Math.min(0.5, (dry - 0.55) * 2.2); OUT[0] = lerp(OUT[0], 146, a); OUT[1] = lerp(OUT[1], 138, a); OUT[2] = lerp(OUT[2], 70, a); } { const sp = valueNoise(wx * 0.045, wy * 0.045, seed + 141); const Lm = 0.9 + sp * 0.2; OUT[0] *= Lm * (1 + (sp - 0.5) * 0.12); OUT[1] *= Lm; OUT[2] *= Lm * (1 - (sp - 0.5) * 0.14); } break; }
         case T.LUSH: rampTo(LUSHP, 0.42 + (m - 0.5) * 0.5 + (f - 0.5) * 0.35, OUT); break;
         case T.DIRT: rampTo(PD, 0.5 + (f - 0.5) * 0.4 + (h > 0.93 ? 0.25 : 0), OUT); break;
         case T.MUD: rampTo(PD, 0.22 + (f - 0.5) * 0.25, OUT); OUT[0] *= 0.85; OUT[1] *= 0.85; OUT[2] *= 0.82; break;
@@ -132,7 +144,8 @@ export class Renderer {
         let r = col[0], gg = col[1], b = col[2], k = 1;
         const veg = t === T.GRASS || t === T.LUSH || t === T.DIRT || t === T.MUD;
         // forest floor under canopy: dark, mossy (ART-SPEC: gaps read as shade, not bare ground)
-        if (veg) { const sh = bil(w.shade, wx + (n2 - 0.5) * 0.6, wy + (n1 - 0.5) * 0.6); if (sh > 0.12) { rampTo(PF, 0.42 + (f - 0.5) * 0.5 + (m - 0.5) * 0.3, OUT); const a = smooth(0.12, 0.65, sh); r = lerp(r, OUT[0], a); gg = lerp(gg, OUT[1], a); b = lerp(b, OUT[2], a); } }
+        if (veg) { const sh = bil(w.shade, wx + (n2 - 0.5) * 0.6, wy + (n1 - 0.5) * 0.6); if (sh > 0.12) { rampTo(PF, 0.42 + (f - 0.5) * 0.5 + (m - 0.5) * 0.3, OUT); const a = smooth(0.12, 0.65, sh); r = lerp(r, OUT[0], a); gg = lerp(gg, OUT[1], a); b = lerp(b, OUT[2], a);
+          if (sh > 0.45) { const a2 = smooth(0.45, 0.75, sh), dk = 1 - 0.18 * a2; r = lerp(r * dk, 0x3E, 0.22 * a2); gg = lerp(gg * dk, 0x4A, 0.22 * a2); b = lerp(b * dk, 0x26, 0.22 * a2); } } } // v0.16 #8c: deep forest floor darker and mossier than the meadow
         // worn footpaths
         if (veg || t === T.SAND) { const pw = bil(w.path, wx, wy) * 0.5 + (n1 - 0.5) * 0.35 + (f - 0.5) * 0.2; if (pw > 0.22) { rampTo(PD, 0.55 + (f - 0.5) * 0.35, OUT); const a = smooth(0.22, 0.55, pw); r = lerp(r, OUT[0], a); gg = lerp(gg, OUT[1], a); b = lerp(b, OUT[2], a); } }
         // campfire pad: bare packed earth and ash
@@ -144,7 +157,7 @@ export class Renderer {
           let rr, rg, rb;
           if (sdv < 2.7) { const u = smooth(0, 2.7, sdv); const dpt = 0.12 + u * 0.55 + (m - 0.5) * 0.12; rampTo(PW, dpt, OUT); rr = OUT[0]; rg = OUT[1]; rb = OUT[2]; river = true;
             const foam = 1 - Math.abs(sdv - 2.55) / 0.18; if (foam > 0) { const a = foam * (0.45 + f * 0.4); rr = lerp(rr, 196, a); rg = lerp(rg, 222, a); rb = lerp(rb, 212, a); } }
-          else { rampTo(SAND, 0.18 + smooth(2.7, 3.4, sdv) * 0.35 + (f - 0.5) * 0.2, OUT); rr = OUT[0]; rg = OUT[1]; rb = OUT[2]; }
+          else { rampTo(SAND, 0.08 + smooth(2.7, 3.6, sdv) * 0.45 + (f - 0.5) * 0.2, OUT); rr = OUT[0]; rg = OUT[1]; rb = OUT[2]; }
           const bl = 1 - smooth(3.4, 4.1, sdv); r = lerp(r, rr, bl); gg = lerp(gg, rg, bl); b = lerp(b, rb, bl);
         }
         // rock hill (v0.3): large granite slabs (domain-warped Worley), shaded by the hill-scale slope so the massif
@@ -219,16 +232,18 @@ export class Renderer {
       const sh = w.shade[i], sd = w.sd[i], path = w.path[i];
       if (!blocked && (t === T.GRASS || t === T.LUSH) && sd > 3.3 && path < 2 && !(LOOK && hash2(x, y, 93) < (LOOK.snow || 0) * 0.93)) {
         // grass: clumps of blades with lit tips; clover dots
-        const mac = valueNoise(x * 0.42, y * 0.42, seed + 15); const n = path ? 2 : Math.floor(2 + mac * 9);
+        const mac = valueNoise(x * 0.42, y * 0.42, seed + 15); const n = path ? 1 : Math.floor(mac * mac * 6 + (hash2(x, y, 24) > 0.7 ? 2 : 0));
         if (!path && hash2(x, y, 25) > 0.82) { // darker tussock of long grass
           const cx = bx + hash2(x, y, 26) * ts * 0.6 + ts * 0.2, cy = by + hash2(y, x, 27) * ts * 0.6 + ts * 0.3;
           g.fillStyle = sw('rgba(30,48,18,0.35)'); g.beginPath(); g.ellipse(cx + ts * 0.04, cy + ts * 0.02, ts * 0.22, ts * 0.1, 0, 0, 7); g.fill();
           for (let b = 0; b < 11; b++) { const a = -1.57 + (b - 5) * 0.15; g.strokeStyle = b % 3 === 0 ? sw('rgba(170,186,92,0.8)') : b % 2 ? sw('rgba(52,80,28,0.85)') : sw('rgba(86,116,44,0.85)'); g.lineWidth = Math.max(1, ts * 0.03); g.beginPath(); g.moveTo(cx + (b - 5) * ts * 0.02, cy); g.quadraticCurveTo(cx + Math.cos(a) * ts * 0.15, cy + Math.sin(a) * ts * 0.2, cx + Math.cos(a) * ts * 0.3, cy + Math.sin(a) * ts * 0.34); g.stroke(); }
         }
         for (let k = 0; k < n; k++) {
+          if (sh > 0.45 && k % 3 === 0) { const lx = bx + hash2(x * 3 + k, y * 7, 21) * ts, ly = by + hash2(x * 5, y * 3 + k, 22) * ts; for (let q = 0; q < 3; q++) { const a = hash2(x + q, y + k, 31) * 3.14; g.strokeStyle = q % 2 ? 'rgba(120,78,42,0.55)' : 'rgba(150,104,58,0.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(lx + q * ts * 0.04, ly); g.lineTo(lx + q * ts * 0.04 + Math.cos(a) * ts * 0.09, ly + Math.sin(a) * ts * 0.09); g.stroke(); } continue; } // v0.16 #8c: needle litter instead of a grass tuft
           const hx = hash2(x * 3 + k, y * 7, 21), hy = hash2(x * 5, y * 3 + k, 22), hl = hash2(x + k, y - k, 23); const px = bx + hx * ts, py = by + hy * ts; const L = ts * (0.13 + hl * 0.13);
-          const dark = sh > 0.4 ? sw('rgba(18,30,12,0.6)') : sw('rgba(40,62,22,0.6)'), light = sh > 0.4 ? sw('rgba(96,124,58,0.5)') : sw('rgba(178,198,104,0.55)');
-          for (let b = -1; b <= 1; b++) { g.strokeStyle = b === 1 ? light : dark; g.lineWidth = Math.max(0.8, ts * 0.03); g.beginPath(); g.moveTo(px + b * ts * 0.03, py); g.quadraticCurveTo(px + b * L * 0.3, py - L * 0.6, px + b * L * 0.5 + (hx - 0.5) * L * 0.4, py - L); g.stroke(); }
+          const nb = 3 + Math.floor(hl * 3), lean = (hx - 0.5) * 0.8, tone = hash2(x + k, y + k, 29);
+          const deep = sw(sh > 0.4 ? 'rgba(18,30,12,0.62)' : 'rgba(34,56,20,0.62)'), mid = sw(sh > 0.4 ? 'rgba(58,84,34,0.6)' : tone > 0.5 ? 'rgba(82,116,40,0.6)' : 'rgba(66,100,44,0.6)'), tip = sw(sh > 0.4 ? 'rgba(104,132,62,0.5)' : tone > 0.7 ? 'rgba(206,204,118,0.55)' : 'rgba(176,200,104,0.5)');
+          for (let b = 0; b < nb; b++) { const u = b / (nb - 1) - 0.5, bl = L * (0.75 + hash2(x * 7 + b, y + k, 30) * 0.5); g.strokeStyle = b === nb - 1 ? tip : b === 0 ? deep : mid; g.lineWidth = Math.max(0.8, ts * (0.022 + 0.012 * (1 - Math.abs(u)))); g.beginPath(); g.moveTo(px + u * ts * 0.07, py); g.quadraticCurveTo(px + (u + lean) * bl * 0.35, py - bl * 0.6, px + (u * 1.3 + lean) * bl * 0.6, py - bl); g.stroke(); }
         }
         if (sh > 0.45) { // ferns on forest floor
           if (hash2(x, y, 61) > 0.55) { const cx = bx + ts * (0.3 + hash2(x, y, 62) * 0.4), cy = by + ts * (0.3 + hash2(x, y, 63) * 0.4); for (let fr = 0; fr < 5; fr++) { const a = -2.6 + fr * 0.55 + hash2(x, fr, 64) * 0.3, len = ts * (0.28 + hash2(fr, y, 65) * 0.12); const ex = cx + Math.cos(a) * len, ey = cy + Math.sin(a) * len * 0.8; g.strokeStyle = fr % 2 ? sw('#2f4a1e') : sw('#4a6a2a'); g.lineWidth = Math.max(1, ts * 0.025); g.beginPath(); g.moveTo(cx, cy); g.lineTo(ex, ey); g.stroke(); g.lineWidth = Math.max(0.8, ts * 0.02); g.strokeStyle = fr % 2 ? sw('#3d5c25') : sw('#5f8236'); for (let j = 1; j < 5; j++) { const qx = cx + (ex - cx) * j / 5, qy = cy + (ey - cy) * j / 5, pl = ts * 0.07 * (1 - j / 6); g.beginPath(); g.moveTo(qx, qy); g.lineTo(qx + Math.cos(a - 1.3) * pl, qy + Math.sin(a - 1.3) * pl); g.moveTo(qx, qy); g.lineTo(qx + Math.cos(a + 1.3) * pl, qy + Math.sin(a + 1.3) * pl); g.stroke(); } } }
@@ -258,7 +273,7 @@ export class Renderer {
           let pine = 0, broad = 0; for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) { const tt = w.inb(x + ox, y + oy) && w.thing(x + ox, y + oy); if (tt && tt.kind === K.TREE) { if (tt.variant === 1) pine++; else broad++; } }
           const nL = Math.floor(sh * 7);
           for (let k = 0; k < nL; k++) { const lx = bx + hash2(x * 17 + k, y, 110) * ts, ly = by + hash2(x, y * 17 + k, 111) * ts, a = hash2(k, x * y, 112) * 3.14;
-            if (pine > broad) { g.strokeStyle = k % 2 ? 'rgba(120,78,42,0.55)' : 'rgba(150,104,58,0.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx + Math.cos(a) * ts * 0.09, ly + Math.sin(a) * ts * 0.09); g.stroke(); }
+            if (pine > broad || sh > 0.45) { g.strokeStyle = k % 2 ? 'rgba(120,78,42,0.55)' : 'rgba(150,104,58,0.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx + Math.cos(a) * ts * 0.09, ly + Math.sin(a) * ts * 0.09); g.stroke(); }
             else { g.fillStyle = ['rgba(170,120,52,0.6)', 'rgba(132,96,44,0.6)', 'rgba(150,140,60,0.55)'][k % 3]; g.beginPath(); g.ellipse(lx, ly, ts * 0.045, ts * 0.026, a, 0, 7); g.fill(); } } }
         if (hv < 0.05) { // scattered stone
           const cx = bx + ts * (0.3 + hash2(x, y, 113) * 0.4), cy = by + ts * (0.3 + hash2(y, x, 114) * 0.4), r = ts * (0.09 + hash2(x, y, 115) * 0.07);
@@ -283,6 +298,15 @@ export class Renderer {
       if (th0 && th0.kind === K.FIRE) this.bakeFireRing(g, bx, by, ts, x, y);
       if (th0 && (th0.kind === K.WALL || th0.kind === K.DOOR)) this.bakeWall(g, bx, by, ts, { n: isW(x, y - 1), e: isW(x + 1, y), s: isW(x, y + 1), w: isW(x - 1, y) }, th0.kind === K.DOOR);
     }
+    this.bakeCampProps(g, x0, y0, tw, ts, ya, yb);
+  }
+  // v0.16: two log seats and a woodpile around the first fire (world.start), baked into the chunk ground (decor, not things: no pathing cost).
+  // A prop is drawn by the slice that holds its anchor row, in every chunk whose 1-tile margin reaches its column.
+  bakeCampProps(g, x0, y0, tw, ts, ya, yb) {
+    const st = this.w.start; if (!st) return; const fx = st.x + 0.5, fy = st.y + 0.55;
+    for (const [dx, dy, kind, a] of CAMP_PROPS) { const px = fx + dx, py = fy + dy, ax = Math.floor(px), ay = Math.floor(py);
+      if (ay < ya || ay >= yb || ax < x0 - 1 || ax >= x0 + tw + 1) continue;
+      const X = (px - x0) * ts, Y = (py - y0) * ts; if (kind === 0) POL.logSeat(g, X, Y, ts, a); else POL.woodpile(g, X, Y, ts); }
   }
   // Log wall: cap (top 0.55) + short vertical face (bottom 0.45) where the row below is open (ART-SPEC §0.2)
   bakeWall(g, bx, by, ts, c, door) {
@@ -432,6 +456,8 @@ export class Renderer {
       this.boulders = this.boulders.map(c => fogLow(c, FD));
       this.crops = this.crops.map(c => fogLow(c, FD));
     }
+    { const tint = (set, fill) => set.map(f => { const c = document.createElement('canvas'); c.width = f.canvas.width; c.height = f.canvas.height; const cg = c.getContext('2d'); cg.drawImage(f.canvas, 0, 0); cg.globalCompositeOperation = 'source-atop'; cg.fillStyle = fill; cg.fillRect(0, 0, c.width, c.height); return { canvas: c, ox: f.ox, oy: f.oy, w: f.w, h: f.h }; });
+      const T3 = this.trees; this.treeTints = { warm: { pine: tint(T3.pine, 'rgba(200,170,60,0.10)'), oak: tint(T3.oak, 'rgba(200,170,60,0.10)') }, cool: { pine: tint(T3.pine, 'rgba(40,80,110,0.12)'), oak: tint(T3.oak, 'rgba(40,80,110,0.12)') } }; } // v0.16 #8b: warm / cool stand tints (snow and fog variants included, they are built from the final frames)
     this.canopy = makeCanopyPattern(512, this.trees);
     this.canopyPat = this.g.createPattern(this.canopy, 'repeat');
     this.canopyPat2 = this.g.createPattern(makeCanopyPattern(352, this.trees, true), 'repeat');
@@ -446,8 +472,8 @@ export class Renderer {
   }
 
   // ================= grade =================
-  ambient() {
-    const s = this.sim, h = this.clockHour(); let a = AMB[0], b = AMB[1];
+  ambient(ver = 1) {
+    const s = this.sim, h = this.clockHour(), AMB = LV[ver].amb; let a = AMB[0], b = AMB[1];
     for (let i = 0; i < AMB.length - 1; i++) if (h >= AMB[i][0] && h < AMB[i + 1][0]) { a = AMB[i]; b = AMB[i + 1]; break; }
     const t = smooth(0, 1, (h - a[0]) / (b[0] - a[0])); let r = lerp(a[1], b[1], t), g = lerp(a[2], b[2], t), bl = lerp(a[3], b[3], t);
     const wet = clamp(s.weather.rain * 1.1 + s.weather.cloud * 0.35, 0, 1); const night = 1 - s.daylight();
@@ -467,7 +493,7 @@ export class Renderer {
     }
     return [r, g, bl];
   }
-  golden() { const h = this.clockHour(), D = this.sim.fogD(); return (smooth(16.4, 17.7, h) * (1 - smooth(18.6, 19.6, h)) + smooth(5.4, 6.3, h) * (1 - smooth(6.8, 7.8, h))) * (1 - this.sim.weather.cloud * 0.7) * (1 - 0.5 * D); }
+  golden(ver = 1) { const h = this.clockHour(), D = this.sim.fogD(), w = LV[ver].gold; return (smooth(w[0], w[1], h) * (1 - smooth(w[2], w[3], h)) + smooth(5.4, 6.3, h) * (1 - smooth(6.8, 7.8, h))) * (1 - this.sim.weather.cloud * 0.7) * (1 - 0.5 * D); }
 
   // ================= frame =================
   frame(dt, alpha) {
@@ -551,7 +577,8 @@ export class Renderer {
       if (w.sd[w.idx(x, y)] > 2.3) continue; const ph = hash2(x, y, 3) * 6.28, k = Math.sin(tm * 1.4 + ph); if (k < 0.55 || hash2(x, y, 6) < 0.55) continue; n++;
       const [sx, sy] = this.toScreen(x + hash2(x, y, 4) * 0.7, y + 0.2 + ((tm * 0.22 + hash2(x, y, 5)) % 1) * 0.6); g.moveTo(sx, sy); g.lineTo(sx + Z * 0.22 * k, sy);
     }
-    g.strokeStyle = `rgba(214,236,226,${0.15 + dl * 0.4})`; g.stroke();
+    g.strokeStyle = `rgba(${lerp(190, 214, dl) | 0},${lerp(206, 236, dl) | 0},${lerp(240, 226, dl) | 0},${0.25 + dl * 0.3})`; g.stroke(); // v0.16 #9d: moonlit glints at night
+    this.drawWaterSky(g, x0, y0, x1, y1, dl); this.drawFlowStreaks(g, x0, y0, x1, y1, dl);
     const wet = s.wetness; if (wet > 0.08) { let c = 0;
       for (let y = y0; y <= y1 && c < 12; y++) for (let x = x0; x <= x1 && c < 12; x++) { const i = w.idx(x, y), t = w.terrain[i]; if (!(t === T.DIRT || t === T.MUD || w.path[i] || w.zone[i] === 2) || w.roof[i] || w.thingAt[i] >= 0 || hash2(x, y, 33) < 0.72) continue; c++;
         const [sx, sy] = this.toScreen(x + 0.5, y + 0.5); const rx = Z * (0.25 + hash2(x, y, 34) * 0.25) * Math.min(1, wet * 1.6), ry = rx * 0.55;
@@ -562,6 +589,27 @@ export class Renderer {
     if (s.weather.rain > 0.15) { g.strokeStyle = 'rgba(210,230,236,0.4)'; g.lineWidth = 1; g.beginPath(); const nr = Math.min(20, Math.floor(s.weather.rain * 24)); let c = 0;
       for (let i = 0; i < 60 && c < nr; i++) { const x = x0 + Math.floor(Math.random() * (x1 - x0 + 1)), y = y0 + Math.floor(Math.random() * (y1 - y0 + 1)); if (w.sd[w.idx(x, y)] > 2.3) continue; c++; const [sx, sy] = this.toScreen(x + Math.random(), y + Math.random()); const r = Z * (0.05 + Math.random() * 0.12); g.moveTo(sx + r, sy); g.ellipse(sx, sy, r, r * 0.6, 0, 0, 7); }
       g.stroke(); }
+  }
+  // v0.16 #9a: one soft-light fill over the explored river tiles in view, tinted by the current ambient key, so dusk water takes the sky
+  drawWaterSky(g, x0, y0, x1, y1, dl) {
+    const w = this.w, Z = this.cam.zoom, v = this.vision, SS = v.SS, on = v.enabled; let n = 0;
+    g.beginPath();
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { if (!w.inb(x, y)) continue; const i = w.idx(x, y), t = w.terrain[i]; if (t !== T.DEEP && t !== T.SHALLOW) continue; if (on && !(SS[i] > 0.5)) continue; const [sx, sy] = this.toScreen(x, y); g.rect(sx, sy, Z + 0.5, Z + 0.5); n++; }
+    if (!n) return; const [r, gg, b] = this.ambient(1);
+    g.globalCompositeOperation = 'soft-light'; g.fillStyle = `rgba(${Math.min(255, r * 1.15) | 0},${Math.min(255, gg * 1.15) | 0},${Math.min(255, b * 1.15) | 0},0.18)`; g.fill(); g.globalCompositeOperation = 'source-over';
+  }
+  // v0.16 #9b: up to 10 thin flow streaks on the deep channel, drifting along the stream (rotated gradient of the bank distance), one stroke
+  drawFlowStreaks(g, x0, y0, x1, y1, dl) {
+    const w = this.w, Z = this.cam.zoom, tm = this.time, v = this.vision, SS = v.SS, on = v.enabled, sd = w.sd, W = w.W; let n = 0;
+    g.lineCap = 'round'; g.lineWidth = Math.max(1, Z * 0.025); g.strokeStyle = `rgba(220,240,236,${0.14 * dl + 0.06})`; g.beginPath();
+    for (let y = y0; y <= y1 && n < 10; y++) for (let x = x0; x <= x1 && n < 10; x++) {
+      if (!w.inb(x, y) || x < 1 || y < 1 || x >= W - 1 || y >= w.H - 1) continue; const i = y * W + x; if (sd[i] >= 1.6 || hash2(x, y, 36) > 0.22) continue; if (on && !(SS[i] > 0.5)) continue;
+      const gx = sd[i + 1] - sd[i - 1], gy = sd[i + W] - sd[i - W]; let tx = -gy, ty = gx; const m = Math.hypot(tx, ty); if (m < 1e-3) continue; tx /= m; ty /= m; if (ty < 0 || (ty === 0 && tx < 0)) { tx = -tx; ty = -ty; }
+      const p = (tm / 3 + hash2(x, y, 37)) % 1, env = Math.sin(p * Math.PI); if (env < 0.08) continue; n++;
+      const len = (0.6 + hash2(x, y, 38) * 0.4) * env, cx = x + 0.2 + hash2(x, y, 39) * 0.6 + tx * (p - 0.5) * 1.2, cy = y + 0.2 + hash2(x, y, 40) * 0.6 + ty * (p - 0.5) * 1.2;
+      const [sx, sy] = this.toScreen(cx, cy); g.moveTo(sx - tx * len * Z * 0.5, sy - ty * len * Z * 0.5); g.lineTo(sx + tx * len * Z * 0.5, sy + ty * len * Z * 0.5);
+    }
+    g.stroke();
   }
   drawStockpiles(g, x0, y0, x1, y1) {
     const w = this.w, Z = this.cam.zoom; g.strokeStyle = 'rgba(242,235,221,0.28)'; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath();
@@ -600,8 +648,12 @@ export class Renderer {
         const [sx, sy] = this.toScreen(th.x, th.y); drawn++;
         switch (th.kind) {
           case K.TREE: {
-            const hv = hash2(x, y, 7); const set = th.variant === 1 ? tr.pine : th.variant === 2 ? tr.birch : tr.oak; const f = set[Math.floor(hv * set.length)];
-            const gs = (0.62 + th.growth * 0.45) * (0.92 + hash2(y, x, 8) * 0.16); const flip = hv > 0.5 ? 1 : -1;
+            const hv = hash2(x, y, 7); const set = th.variant === 1 ? tr.pine : th.variant === 2 ? tr.birch : tr.oak;
+            // v0.16 #8: wider size spread (a few veterans tower over the canopy), sunlit forest edge, tint stands by noise (made once at sprite build)
+            let nb = 0; for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) if ((ox || oy) && w.inb(x + ox, y + oy)) { const tt = w.thing(x + ox, y + oy); if (tt && tt.kind === K.TREE) nb++; }
+            const edge = nb < 3, tn = valueNoise(x * 0.12, y * 0.12, w.seed + 77), tk = th.variant === 2 ? null : edge || tn > 0.66 ? this.treeTints.warm : tn < 0.34 ? this.treeTints.cool : null;
+            const gs = (0.62 + th.growth * 0.45) * (0.84 + hash2(y, x, 8) * 0.32 + (th.growth > 0.85 && hash2(x, y, 12) > 0.85 ? 0.12 : 0)) * (edge ? 1.06 : 1); const flip = hv > 0.5 ? 1 : -1;
+            const f = (tk ? (th.variant === 1 ? tk.pine : tk.oak) : set)[Math.floor(hv * set.length)];
             const skew = Math.sin(tm * (1.0 + wind * 0.5) + hv * 20) * (0.012 + wind * 0.018);
             this.drawSprite(g, f, sx + Z * (0.5 + (hash2(x, y, 9) - 0.5) * 0.25), sy + Z * (0.82 + (hash2(x, y, 10) - 0.5) * 0.2), k * gs, flip, skew);
             g.setTransform(sc, 0, 0, sc, 0, 0); break; }
@@ -652,15 +704,22 @@ export class Renderer {
     g.globalCompositeOperation = 'lighter'; g.globalAlpha = a; for (const [x, y] of e) { const R = Z * 0.32; g.drawImage(this.fireGlow, x - R, y - R, R * 2, R * 2); }
     g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; e.length = 0;
   }
-  drawBed(g, th, sx, sy, Z) {
+  drawBed(g, th, sx, sy, Z) { // v0.16: a rolled-out bedroll (polishart.bedroll), pillow toward the nearest fire, one of 3 wool palettes
     const own = this.sim.pawns.find(p => p.bed === th); const sleeper = this.sim.pawns.find(p => p.asleep && p.tx === th.x && p.ty === th.y);
-    g.fillStyle = 'rgba(20,14,8,0.35)'; g.fillRect(sx + Z * 0.14, sy + Z * 0.1, Z * 0.78, Z * 0.88);
-    g.fillStyle = '#B8A57E'; g.beginPath(); g.roundRect(sx + Z * 0.1, sy + Z * 0.04, Z * 0.78, Z * 0.9, Z * 0.1); g.fill();
-    g.fillStyle = '#EDE3CC'; g.beginPath(); g.roundRect(sx + Z * 0.2, sy + Z * 0.08, Z * 0.58, Z * 0.2, Z * 0.06); g.fill();
-    if (sleeper) { const f = this.pawnFrames[sleeper.id].sleep; const kk = Z / this.S; g.drawImage(f, sx + Z * 0.5 - f.width * kk / 2, sy + Z * 0.02, f.width * kk, f.height * kk); }
-    const col = own ? own.shirt : '#7a6a5a'; g.fillStyle = col; g.beginPath(); g.roundRect(sx + Z * 0.1, sy + Z * 0.38, Z * 0.78, Z * 0.56, Z * 0.08); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(sx + Z * 0.1, sy + Z * 0.38, Z * 0.78, Z * 0.08);
-    g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 1; g.beginPath(); for (let k = 1; k < 3; k++) { g.moveTo(sx + Z * 0.1, sy + Z * (0.46 + k * 0.15)); g.lineTo(sx + Z * 0.88, sy + Z * (0.46 + k * 0.15)); } g.moveTo(sx + Z * 0.49, sy + Z * 0.46); g.lineTo(sx + Z * 0.49, sy + Z * 0.94); g.stroke();
+    const bd = this._bedDir || (this._bedDir = new WeakMap()); let ent = bd.get(th), dir = ent && ent.dir; // heading toward the nearest living fire within 4.5 tiles (else N); fires change rarely, so re-check every 2 s, not per frame
+    if (dir === undefined || this.time - ent.t > 2 || this.time < ent.t) { dir = 'N'; let best = 16;
+      for (const t of this.w.things) if (t.alive && t.kind === K.FIRE) { const d = Math.hypot(t.x - th.x, t.y - th.y); if (d < best && d < 4.5) { best = d; dir = Math.abs(t.x - th.x) >= Math.abs(t.y - th.y) ? (t.x < th.x ? 'W' : 'E') : (t.y < th.y ? 'N' : 'S'); } }
+      bd.set(th, { dir, t: this.time }); }
+    const pal = POL.BEDROLL_KEYS[(hash2(th.x, th.y, 41) * 3) | 0];
+    let f = null; const fr = sleeper && this.pawnFrames[sleeper.id];
+    if (fr) { if (!fr.sleepBed && sleeper.look) fr.sleepBed = lyingFrame(sleeper.look, 'sleep', this.S, { blanket: false }); f = fr.sleepBed || fr.sleep; } // bed paints its own blanket
+    // the rolled bag is painted once per (palette, coat, heading, occupied, zoom) into a small canvas; only the sleeper, blanket and z are drawn live
+    const dp = this.scale, Zd = Math.round(Z * dp), coat = own && own.shirt || '', key = pal + '|' + coat + '|' + dir + '|' + (sleeper ? 1 : 0) + '|' + Zd;
+    const bc = this._bedC || (this._bedC = new Map()); let e = bc.get(key);
+    if (!e) { if (bc.size > 48) bc.clear(); const pad = Math.ceil(Zd * 0.2), side = Zd + 2 * pad, c = document.createElement('canvas'); c.width = c.height = side;
+      POL.bedroll(c.getContext('2d'), pad, pad, Zd, { dir, pal, occupied: !!sleeper, coat: own && own.shirt, stage: 'base' }); e = { c, pad: pad / dp, side: side / dp }; bc.set(key, e); }
+    g.drawImage(e.c, sx - e.pad, sy - e.pad, e.side, e.side);
+    if (sleeper) POL.bedroll(g, sx, sy, Z, { dir, pal, occupied: true, coat: own && own.shirt, sleepFrame: f, S: this.S, time: this.time, pid: sleeper.id, stage: 'top' });
   }
   drawFire(g, sx, sy, Z, tm, x, y, dt) {
     const s = this.sim; const roofed = this.w.roof[this.w.idx(x, y)]; const smolder = s.weather.rain > 0.3 && !roofed ? 0.5 : 1;
@@ -706,9 +765,9 @@ export class Renderer {
     const pid = typeof p.id === 'number' ? p.id : (p.n || 0);
     if (p.asleep) { const th = this.w.thing(p.tx, p.ty); if (th && th.kind === K.BED) return; const f = fr.sleep, k = Z / S; g.drawImage(f, cx - f.width * k / 2, cy - f.height * k / 2, f.width * k, f.height * k); const zz = (this.time * 0.6 + pid * 0.3) % 1; g.fillStyle = `rgba(230,240,255,${1 - zz})`; g.font = `700 ${Math.round(Z * 0.28)}px system-ui`; g.fillText('z', cx + Z * 0.2 + zz * Z * 0.15, cy - Z * 0.25 - zz * Z * 0.35); return; }
     const moving = p.moving > 0; const step = moving ? (Math.floor(this.time * 7 + pid) % 2) + 1 : 0; const bob = moving ? Math.abs(Math.sin(this.time * 14 + pid)) * Z * 0.03 : 0;
-    const k = Z / S; const idle = !moving && !p.workAnim && this.vision.enabled ? this.vision.idleDir(p) : null; const f = fr[idle || p.dir || 'S'][step]; if (!f) return;
+    const k = Math.max(Z, 30) / S; const idle = !moving && !p.workAnim && this.vision.enabled ? this.vision.idleDir(p) : null; const f = fr[idle || p.dir || 'S'][step]; if (!f) return;
     const fogD = this.sim.fogD();
-    if (!(fogD > 0)) { g.fillStyle = sw('rgba(20,32,15,0.42)'); g.beginPath(); g.ellipse(cx + Z * 0.04, cy + Z * 0.32, Z * 0.27, Z * 0.1, 0, 0, 7); g.fill(); }
+    if (!(fogD > 0)) { const Zs = Math.max(Z, 30); g.fillStyle = sw('rgba(20,32,15,0.5)'); g.beginPath(); g.ellipse(cx + Zs * 0.04, cy + Z * 0.32, Zs * 0.29, Zs * 0.1, 0, 0, 7); g.fill(); }
     if (p === this.selected && !p.kind) { g.strokeStyle = 'rgba(255,242,194,0.95)'; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy + Z * 0.32, Z * 0.42, Z * 0.17, 0, 0, 7); g.stroke(); }
     // frame: 64×90 (+2px outline pad); feet at (32,80) -> tile centre + 0.3 tile (v0.8: +10 units headroom for race crests)
     const fx = cx - (2 + 32) * k, fy = cy + Z * 0.3 - (2 + 70 + PAWN_OY) * k - bob;
@@ -776,24 +835,82 @@ export class Renderer {
     for (const f of this.sim.fires) { const [sx, sy] = this.toScreen(f.x + 0.5, f.y + 0.5); if (sx < -R || sy < -R || sx > this.vw + R || sy > this.vh + R) continue; out.push([Math.hypot(sx - cx, sy - cy), f]); }
     out.sort((a, b) => a[0] - b[0]); return out.slice(0, 4).map(a => a[1]);
   }
+  // v0.16: soft cloud shadows drifting over the explored ground by day. The tileable texture (polishart.makeCloudTex, 14 tiles per
+  // repeat, moving 0.25/0.10 tiles/s) is painted into a light-map-sized scratch canvas, then the veil's own 'unknown-ness' mask
+  // (vision.ac, the same texture that cuts the mist out) is subtracted so the mist, the far ring and never-seen land are never
+  // shadowed; the rest is multiplied into the light map. All at quarter res: 1 fill + 2 drawImage, no per-frame allocation.
+  cloudShadows(lg, L, ls, ca) {
+    const cl = this._cloudC || (this._cloudC = document.createElement('canvas')); let cg = this._cloudG;
+    if (!cg || cl.width !== L.width || cl.height !== L.height) { cl.width = L.width; cl.height = L.height; cg = this._cloudG = cl.getContext('2d'); this._cloudPat = null; this._cloudKey = ''; }
+    // the shadows drift ~0.25 tile/s, so the scratch is repainted when the camera moves or every 1/6 s (not every frame); the blit below is per frame
+    const key = this.cam.x.toFixed(3) + ',' + this.cam.y.toFixed(3) + ',' + this.cam.zoom.toFixed(3) + ',' + L.width + ',' + Math.floor(this.time * 6) + (this.vision.veilOn ? 'v' : '');
+    if (key !== this._cloudKey) { this._cloudKey = key;
+      if (!this._cloudPat) this._cloudPat = cg.createPattern(this._cloudTex || (this._cloudTex = POL.makeCloudTex()), 'repeat');
+      const Zl = this.cam.zoom * ls, tile = 14 * Zl / 128, [ox, oy] = this.toScreen(0, 0);
+      this._cloudPat.setTransform(new DOMMatrix([tile, 0, 0, tile, ox * ls + this.time * 0.25 * Zl, oy * ls + this.time * 0.1 * Zl]));
+      cg.globalCompositeOperation = 'source-over'; cg.globalAlpha = 1; cg.fillStyle = this._cloudPat; cg.fillRect(0, 0, cl.width, cl.height);
+      const v = this.vision; if (v.enabled && v.veilOn) this.maskVeil(cg, ls, 'destination-out');
+    }
+    lg.globalAlpha = ca; lg.drawImage(cl, 0, 0); lg.globalAlpha = 1;
+  }
+  // ambient grade with the golden-hour ±8% horizontal sun term baked in (no separate gold pass)
+  fillAmbient(c, w, h, [r, gg, b], gold, sunLeft) {
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+    if (gold > 0.02) { const gr = c.createLinearGradient(0, 0, w, 0); const a = 1 + 0.08 * gold * sunLeft, k = 1 - 0.08 * gold * sunLeft; gr.addColorStop(0, `rgb(${Math.min(255, r * a) | 0},${Math.min(255, gg * a) | 0},${Math.min(255, b * a) | 0})`); gr.addColorStop(1, `rgb(${r * k | 0},${gg * k | 0},${b * k | 0})`); c.fillStyle = gr; }
+    else c.fillStyle = `rgb(${r | 0},${gg | 0},${b | 0})`;
+    c.fillRect(0, 0, w, h);
+  }
+  // reusable light-map-sized scratch contexts (slot 0: ambient, 1: key layers)
+  scratchL(i) {
+    const L = this.light, a = this._scr || (this._scr = []); let c = a[i];
+    if (!c) { const cv = document.createElement('canvas'); c = a[i] = cv.getContext('2d'); }
+    if (c.canvas.width !== L.width || c.canvas.height !== L.height) { c.canvas.width = L.width; c.canvas.height = L.height; }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; return c;
+  }
+  // multiply the scratch's alpha by (destination-in) or cut out (destination-out) the veil's unknown-ness mask, in light-map pixels
+  maskVeil(c, ls, op) {
+    const v = this.vision, Z = this.cam.zoom, [mx, my] = this.toScreen(-MG_V, -MG_V);
+    c.globalCompositeOperation = op; c.imageSmoothingEnabled = true; c.drawImage(v.ac, mx * ls, my * ls, v.mc.width * Z * ls, v.mc.height * Z * ls); c.globalCompositeOperation = 'source-over';
+  }
+  // dusk/dawn key layers on the composed frame. sel 0: the whole frame; 1: explored ground only; 2: never-seen land only (see drawLight)
+  keyLayers(g, ver, sel) {
+    const s = this.sim, V = LV[ver], h = this.clockHour(), clear = (1 - s.weather.rain) * (1 - s.weather.cloud * 0.7), dawn = h < 12;
+    const rose = (!dawn ? smooth(V.rose[0], V.rose[1], h) * (1 - smooth(V.rose[2], V.rose[3], h)) : smooth(4.9, 5.5, h) * (1 - smooth(5.9, 6.6, h))) * clear;
+    const amber = this.golden(ver) * (1 - s.weather.rain) * (!dawn ? 1 - smooth(V.fade[0], V.fade[1], h) : smooth(5.8, 6.4, h)) * (dawn ? V.dawn[0] : 1);
+    if (!(amber > 0.02 || rose > 0.02)) return;
+    const ls = this.lightScale, L = this.light, sc = sel ? ls : 1, W = sel ? L.width : this.vw, H = sel ? L.height : this.vh;
+    const x0 = (dawn ? 0 : this.vw) * sc, x1 = (dawn ? this.vw : 0) * sc;
+    for (let kind = 0; kind < 2; kind++) {
+      const a = kind ? rose : amber; if (!(a > 0.02)) continue;
+      const c = sel ? this.scratchL(1) : g, op = kind ? 'lighter' : 'soft-light';
+      if (sel) { c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, W, H); }
+      if (kind) { const gr = c.createLinearGradient(x0, 0, x1, this.vh * 0.5 * sc); gr.addColorStop(0, `rgba(255,140,176,${0.17 * a})`); gr.addColorStop(1, `rgba(236,130,190,${0.08 * a})`); c.fillStyle = gr; }
+      else { const gr = c.createLinearGradient(x0, 0, x1, this.vh * 0.4 * sc), rgb = dawn ? `${V.dawn[1]},${V.dawn[2]},${V.dawn[3]}` : '255,150,78'; // amber key: soft-light keeps contrast and turns olive into warm yellow-green
+        gr.addColorStop(0, `rgba(${rgb},${0.42 * a})`); gr.addColorStop(1, `rgba(${rgb},${0.24 * a})`); c.fillStyle = gr; }
+      c.globalCompositeOperation = sel ? 'source-over' : op; c.fillRect(0, 0, W, H);
+      if (sel) { this.maskVeil(c, ls, sel === 2 ? 'destination-in' : 'destination-out'); g.globalCompositeOperation = op; g.drawImage(c.canvas, 0, 0, this.vw, this.vh); }
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
   drawLight(g) {
-    const s = this.sim, lg = this.lg, L = this.light, ls = this.lightScale; const [r, gg, b] = this.ambient();
-    // ambient grade with the golden-hour ±8% horizontal sun term baked in (no separate gold pass)
-    const gold = this.golden(); const sunLeft = s.hour < 12 ? 1 : -1;
-    lg.globalCompositeOperation = 'source-over';
-    if (gold > 0.02) { const gr = lg.createLinearGradient(0, 0, L.width, 0); const a = 1 + 0.08 * gold * sunLeft, c = 1 - 0.08 * gold * sunLeft; gr.addColorStop(0, `rgb(${Math.min(255, r * a) | 0},${Math.min(255, gg * a) | 0},${Math.min(255, b * a) | 0})`); gr.addColorStop(1, `rgb(${r * c | 0},${gg * c | 0},${b * c | 0})`); lg.fillStyle = gr; }
-    else lg.fillStyle = `rgb(${r | 0},${gg | 0},${b | 0})`;
-    lg.fillRect(0, 0, L.width, L.height);
+    const s = this.sim, lg = this.lg, L = this.light, ls = this.lightScale, vis = this.vision, sunLeft = s.hour < 12 ? 1 : -1;
+    // v0.16 fog lock: while the light keys differ (dawn/dusk) and never-seen land is on screen, that land is lit by LV[0] exactly as in
+    // v0.16-a and explored ground by LV[1]: the veil's own mask (vision.ac) blends the two at quarter res (1 fill + 1 mask + 1 blit).
+    const lv = !!(vis.enabled && vis.veilOn && keyWindow(this.clockHour())); this.keyBlend = lv;
+    this.fillAmbient(lg, L.width, L.height, this.ambient(1), this.golden(1), sunLeft);
+    if (lv) { const sc = this.scratchL(0); this.fillAmbient(sc, L.width, L.height, this.ambient(0), this.golden(0), sunLeft); this.maskVeil(sc, ls, 'destination-in'); lg.drawImage(sc.canvas, 0, 0); }
     lg.globalCompositeOperation = 'multiply'; lg.drawImage(this.vigL, 0, 0, L.width, L.height);
+    { const ca = this.cloudOn ? s.daylight() * (0.35 + 0.65 * (1 - s.weather.cloud)) * (1 - s.weather.rain) : 0; if (ca > 0.05) this.cloudShadows(lg, L, ls, ca); }
     const dark = 1 - s.daylight(); const Z = this.cam.zoom;
     lg.globalCompositeOperation = 'lighter';
     let lights = 0;
     // v0.10: the 4 lit fires are the ones nearest the screen centre among those whose glow reaches the screen (was: first 4 in array order)
-    const lit = this.litFires(Z * 6.5); this.lit = lit;
+    const lit = this.litFires(Z * 7.6); this.lit = lit;
     for (const f of lit) { lights++;
       const [sx, sy] = this.toScreen(f.x + 0.5, f.y + 0.5); const fl = 1 + 0.04 * Math.sin(this.time * 50) * Math.sin(this.time * 31); const sm = s.weather.rain > 0.3 && !this.w.roof[this.w.idx(f.x, f.y)] ? 0.7 : 1;
-      const R = Z * 6.5 * fl * ls * sm; const dk = dark * dark; lg.globalAlpha = (0.05 + dk * 0.95) * sm; lg.drawImage(this.fireGlow, sx * ls - R, sy * ls - R, R * 2, R * 2);
-      lg.globalAlpha = (0.04 + dk * 0.66) * sm; const R2 = R * 0.45; lg.drawImage(this.fireGlow, sx * ls - R2, sy * ls - R2, R2 * 2, R2 * 2); }
+      const R = Z * 7.6 * fl * ls * sm; const dk = dark * dark; lg.globalAlpha = (0.05 + dk * 0.95) * sm; lg.drawImage(this.fireGlow, sx * ls - R, sy * ls - R, R * 2, R * 2);
+      lg.globalAlpha = (0.04 + dk * 0.66) * sm; const R2 = R * 0.45; lg.drawImage(this.fireGlow, sx * ls - R2, sy * ls - R2, R2 * 2, R2 * 2);
+      lg.globalAlpha = 0.35 * dk * sm; const R3 = R * 0.35; lg.drawImage(this.fireGlow, sx * ls - R3, sy * ls - R3, R3 * 2, R3 * 2); } // v0.16 #11: wider pool + a hot core
     // shelter: one lantern per room + door spill, evenings (ART-SPEC §7 rooms)
     const room = this.roomInfo(); if (room && dark > 0.35 && (this.clockHour() > 17 || this.clockHour() < 0.5) && lights < 4) { const [sx, sy] = this.toScreen(room.cx, room.cy); const R = Z * room.r * ls; lg.globalAlpha = 0.7 * dark * dark; lg.drawImage(this.lampGlow, sx * ls - R, sy * ls - R, R * 2, R * 2);
       if (room.door) { const [dx, dy] = this.toScreen(room.door.x + 0.5, room.door.y + 1.2); const R3 = Z * 2.2 * ls; lg.globalAlpha = 0.45 * dark * dark; lg.drawImage(this.lampGlow, dx * ls - R3, dy * ls - R3, R3 * 2, R3 * 2); } }
@@ -802,23 +919,7 @@ export class Renderer {
     g.globalCompositeOperation = 'multiply'; g.drawImage(L, 0, 0, this.vw, this.vh); g.globalCompositeOperation = 'source-over';
     // low-sun key light (palettes.md golden-hour additive key #FFC77A, rosier as the sun sets): a faint additive wash,
     // stronger on the sun side, only while the sun is low and the sky clear. Multiply alone turns green into olive.
-    const h = this.clockHour(), clear = (1 - s.weather.rain) * (1 - s.weather.cloud * 0.7);
-    const rose = (h > 12 ? smooth(18.0, 18.8, h) * (1 - smooth(19.5, 20.2, h)) : smooth(4.9, 5.5, h) * (1 - smooth(5.9, 6.6, h))) * clear;
-    const amber = this.golden() * (1 - s.weather.rain) * (h > 12 ? 1 - smooth(18.1, 18.9, h) : smooth(5.8, 6.4, h));
-    if (amber > 0.02 || rose > 0.02) {
-      const x0 = h < 12 ? 0 : this.vw, x1 = h < 12 ? this.vw : 0;
-      if (amber > 0.02) { // amber key: soft-light keeps contrast and turns olive into warm yellow-green
-        const gr = g.createLinearGradient(x0, 0, x1, this.vh * 0.4), a = amber;
-        gr.addColorStop(0, `rgba(255,150,78,${0.42 * a})`); gr.addColorStop(1, `rgba(255,150,78,${0.24 * a})`);
-        g.globalCompositeOperation = 'soft-light'; g.fillStyle = gr; g.fillRect(0, 0, this.vw, this.vh);
-      }
-      if (rose > 0.02) { // rose key after sunset: a faint additive pink wash over a violet ambient, so greens stay sage, not orange
-        const gr = g.createLinearGradient(x0, 0, x1, this.vh * 0.5), a = rose;
-        gr.addColorStop(0, `rgba(255,140,176,${0.17 * a})`); gr.addColorStop(1, `rgba(236,130,190,${0.08 * a})`);
-        g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.fillRect(0, 0, this.vw, this.vh);
-      }
-      g.globalCompositeOperation = 'source-over';
-    }
+    if (this.keyBlend) { this.keyLayers(g, 1, 1); this.keyLayers(g, 0, 2); } else this.keyLayers(g, 1, 0);
     // additive cores so hot things stay hot after the grade (≤4)
     if (dark > 0.25) { g.globalCompositeOperation = 'lighter'; for (const f of (this.lit || s.fires)) { const [sx, sy] = this.toScreen(f.x + 0.5, f.y + 0.35); const R = Z * 0.55; g.globalAlpha = 0.55 * dark; g.drawImage(this.core, sx - R, sy - R, R * 2, R * 2); } g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
   }
@@ -920,14 +1021,14 @@ export class Renderer {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = w.idx(x, y), d = w.desig[i], id = w.thingAt[i]; const th = id >= 0 ? w.things[id] : null; if (!d && !(th && th.kind === K.BP)) continue;
       const [sx, sy] = this.toScreen(x, y);
-      if (th && th.kind === K.BP) { g.fillStyle = 'rgba(120,180,240,0.22)'; g.strokeStyle = 'rgba(170,215,255,0.75)'; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.fillRect(sx + 2, sy + 2, Z - 4, Z - 4); g.strokeRect(sx + 2, sy + 2, Z - 4, Z - 4); g.setLineDash([]);
+      if (th && th.kind === K.BP) { g.fillStyle = 'rgba(246,232,196,0.10)'; g.strokeStyle = 'rgba(246,226,176,0.62)'; g.lineWidth = Math.max(1.2, Z * 0.03); g.setLineDash([Z * 0.14, Z * 0.1]); g.fillRect(sx + 2, sy + 2, Z - 4, Z - 4); g.strokeRect(sx + 2, sy + 2, Z - 4, Z - 4); g.setLineDash([]);
         const pr = th.have / th.need; g.fillStyle = 'rgba(201,157,99,0.95)'; g.fillRect(sx + 3, sy + Z - 6, (Z - 6) * pr, 3); if (th.progress > 0) { g.fillStyle = 'rgba(190,235,255,0.95)'; g.fillRect(sx + 3, sy + 3, (Z - 6) * th.progress / th.work, 3); } }
       if (d) { const col = d === 1 ? '#E0A646' : d === 2 ? '#c9c4ff' : '#ff8ab8'; g.strokeStyle = col; g.lineWidth = Math.max(1.5, Z * 0.05); g.globalAlpha = 0.9;
         if (d === 2) { g.strokeRect(sx + 3, sy + 3, Z - 6, Z - 6); g.beginPath(); g.moveTo(sx + 3, sy + Z - 3); g.lineTo(sx + Z - 3, sy + 3); g.stroke(); }
         else { g.fillStyle = 'rgba(30,36,32,0.7)'; g.beginPath(); g.arc(sx + Z * 0.78, sy + Z * 0.08, Z * 0.13, 0, 7); g.fill(); g.beginPath(); g.arc(sx + Z * 0.78, sy + Z * 0.08, Z * 0.13, 0, 7); g.stroke(); g.fillStyle = col; g.beginPath(); g.arc(sx + Z * 0.78, sy + Z * 0.08, Z * 0.05, 0, 7); g.fill(); }
         g.globalAlpha = 1; }
     }
-    drawGraveyardZone(g, w, (x, y) => this.toScreen(x, y), Z, x0, y0, x1, y1);
+    { const st = this.selTile; drawGraveyardZone(g, w, (x, y) => this.toScreen(x, y), Z, x0, y0, x1, y1, this.tool === 'grave' || !!(st && w.zone[w.idx(st.x, st.y)] === 3)); }
     this.drawClockBadges(g);
   }
   drawWorldCorpse(g, c) {
@@ -999,7 +1100,7 @@ export class Renderer {
         g.fillStyle = mood > 0.5 ? '#7FB069' : mood > 0.3 ? '#E0A646' : '#C8553D'; g.fillRect(sx - bw / 2, by, bw * mood, 3);
       }
       g.font = `600 ${Math.max(10, Math.round(Z * 0.24))}px system-ui,sans-serif`; g.textAlign = 'center';
-      g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillText(p.name.split(' ')[0], sx + 1, by + Z * 0.3 + 1); g.fillStyle = '#F2EBDD'; g.fillText(p.name.split(' ')[0], sx, by + Z * 0.3); g.textAlign = 'start';
+      { const nm = p.name.split(' ')[0], fs = Math.max(10, Math.round(Z * 0.24)), tw = g.measureText(nm).width; g.fillStyle = 'rgba(18,22,20,0.62)'; g.beginPath(); g.roundRect(sx - tw / 2 - 4, by + Z * 0.3 - fs * 0.86, tw + 8, fs * 1.18, fs * 0.59); g.fill(); } g.fillStyle = '#F2EBDD'; g.fillText(p.name.split(' ')[0], sx, by + Z * 0.3); g.textAlign = 'start';
     }
     if (Z > 22) for (const c of (this.sim.corpses || [])) if (!c.buried && !c.carried) {
       const [sx, sy] = this.toScreen((c.fx ?? c.x) + 0.5, (c.fy ?? c.y) + 0.5);

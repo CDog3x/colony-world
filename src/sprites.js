@@ -341,10 +341,12 @@ export function lyingFrame(look, mode, S = 64, opts = {}) {
   const c = mk(LIE.W * k, LIE.H * k), g = c.getContext('2d');
   if (mode === 'sleep') {
     const sy = 0.84; g.save(); g.translate(LIE.AX * k, LIE.AY * k); g.scale(1, sy); g.translate(-32 * k, -(G.mid + OYp) * k); g.drawImage(up, 0, 0);
-    const bw = 13 * (look.build || 1) * 1.25 + 3, y0 = G.shY + 3 + OYp, y1 = G.footY + 3 + OYp, col = look.coat;
-    g.fillStyle = shade(col, -0.08); g.beginPath(); g.roundRect((32 - bw) * k, y0 * k, 2 * bw * k, (y1 - y0) * k, 6 * k); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect((32 - bw) * k, y0 * k, 2 * bw * k, 3.5 * k);
-    g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = k; g.beginPath(); g.moveTo((32 - bw + 3) * k, (y0 + (y1 - y0) * 0.55) * k); g.quadraticCurveTo(32 * k, (y0 + (y1 - y0) * 0.62) * k, (32 + bw - 3) * k, (y0 + (y1 - y0) * 0.5) * k); g.stroke();
+    if (opts.blanket !== false) { // v0.16: a bed sleeper passes blanket:false, the bedroll paints its own wool blanket
+      const bw = 13 * (look.build || 1) * 1.25 + 3, y0 = G.shY + 3 + OYp, y1 = G.footY + 3 + OYp, col = look.coat;
+      g.fillStyle = shade(col, -0.08); g.beginPath(); g.roundRect((32 - bw) * k, y0 * k, 2 * bw * k, (y1 - y0) * k, 6 * k); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect((32 - bw) * k, y0 * k, 2 * bw * k, 3.5 * k);
+      g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = k; g.beginPath(); g.moveTo((32 - bw + 3) * k, (y0 + (y1 - y0) * 0.55) * k); g.quadraticCurveTo(32 * k, (y0 + (y1 - y0) * 0.62) * k, (32 + bw - 3) * k, (y0 + (y1 - y0) * 0.5) * k); g.stroke();
+    }
     g.restore(); return outline(c, k);
   }
   const ang = mode === 'downed' ? (opts.angle ?? -2.2) : -Math.PI / 2;

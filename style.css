@@ -220,3 +220,15 @@ body.log-open #log { display:none; }
 .mn-audio .mn-music { color:#BFB59E; font-size:13px; display:flex; gap:6px; align-items:center; flex:1 1 100%; }
 #audio-btn.muted { opacity:0.55; }
 #rally-btn, #audio-btn, #log-btn, #fog-btn { letter-spacing:0; }
+
+/* v0.16 #10 (art/v016-polish.md): one quiet control strip, a readable log, a compact landscape HUD */
+#fog-btn, #rally-btn, #audio-btn, #log-btn { font-variant-emoji:text; font-size:13px; }
+#log div { display:table; margin:3px 0 0 auto; background:rgba(18,22,20,0.45); padding:3px 8px; border-radius:8px; }
+@media (max-height:430px) {
+  .pcard { padding:2px 8px 2px 3px; gap:6px; min-width:0; }
+  .pcard .jb { display:none; }
+  .pcard .chipwrap { width:28px; height:28px; flex:0 0 28px; } .pcard .chip-ring { width:28px; height:28px; } .pcard .chipwrap canvas, .pcard canvas { width:22px; height:22px; }
+  #pawnbar { gap:4px; }
+  #toolbar button { min-width:44px; height:44px; padding:2px 4px; font-size:0; } #toolbar button i { font-size:20px; }
+  #log { bottom:calc(56px + env(safe-area-inset-bottom)); }
+}
