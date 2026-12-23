@@ -20,6 +20,7 @@ export const withHunt = w => { if (w.includes('hunt')) return w; const o = [...w
 // v0.11: the food jobs go in the work list right after Hauling (sim/food.md §2); older saved orders get them added
 const FOOD_WORK = ['butcher', 'cook'];
 export const withFood = w => { const o = [...w]; let at = o.indexOf('haul'); for (const k of FOOD_WORK) { if (!o.includes(k)) o.splice(at < 0 ? o.length : at + 1, 0, k); at = o.indexOf(k); } return o; };
+export const withFish = w => w.includes('fish') ? [...w] : [...w, 'fish'];
 export const MPT = 0.25;            // in-game minutes per tick (12 ticks/s at 1x => 8 real minutes per day)
 const PATHS_PER_TICK = 2;          // A* budget per tick (design: scales to 20+ pawns)
 const PLANT_SLICES = 60;           // each plant updated once per in-game hour
@@ -61,7 +62,7 @@ export class Sim {
   makePawn(n, i, x, y) {
     const lv = n.levels || startLevels(n), sk = {}; for (const k of SKILL_KEYS) sk[k] = { lvl: lv[k] || 0, xp: 0 }; // starting level = that level's cumulative XP; progress starts at 0
     const look = raceLook({ ...n, race: RACE_ALIAS[n.race] || n.race || 'human' });
-    return derive({ id: i, name: n.name, race: RACE_ALIAS[n.race] || n.race || 'human', traits: [...(n.traits || [])], look, shirt: look.coat, work: n.workRaw ? [...n.work] : withFood(withHunt(n.work || workOrder(lv))), sk, x, y, tx: x, ty: y, food: 0.75 - i * 0.08, rest: 0.8 - i * 0.05, joy: 0.6, mood: 0.6, thoughts: [],
+    return derive({ id: i, name: n.name, race: RACE_ALIAS[n.race] || n.race || 'human', traits: [...(n.traits || [])], look, shirt: look.coat, work: n.workRaw ? [...n.work] : withFish(withFood(withHunt(n.work || workOrder(lv)))), sk, x, y, tx: x, ty: y, food: 0.75 - i * 0.08, rest: 0.8 - i * 0.05, joy: 0.6, mood: 0.6, thoughts: [],
       job: null, jobName: 'Idle', carry: null, health: 1, injuries: [], downed: false, fight: null, huntNext: 0, stalking: false, asleep: false, speed: 0.13, facing: 1, dir: 'S', moving: 0, bed: null, thinkIn: i * 3, workAnim: 0, breakUntil: -1, ...healthFields(this.day) });
   }
 
@@ -237,18 +238,19 @@ export class Sim {
   addThought(p, id, label, val, dur) { const ex = p.thoughts.find(t => t.id === id); const until = dur ? this.minute + dur : -1; if (ex) { ex.until = until; ex.val = val; ex.label = label; } else p.thoughts.push({ id, label, val, until }); }
   dropThought(p, id) { p.thoughts = p.thoughts.filter(t => t.id !== id); }
   // v0.11 food thoughts (food.md §3): one at a time, the newest replaces the old one
-  foodThought(p, type, fresh = 1) {
+  foodThought(p, type, fresh = 1, qual = 0) {
     this.dropThought(p, 'raw'); const I = ITEM_INFO[type];
     if (fresh < 0.15) return this.addThought(p, 'food', 'Ate spoiled-ish food', -4, 240);
     if (I.meat) return this.addThought(p, 'food', 'Ate raw meat', -6, 240);
     if (I.raw) return this.addThought(p, 'food', 'Ate raw food', -3, 120);
-    if (type === ITEM.STEW) return this.addThought(p, 'food', 'Ate a hot stew', 4, 480);
+    if (type === ITEM.STEW) return this.addThought(p, 'food', qual >= 2 ? 'Ate a fine hearty stew' : qual === 1 ? 'Ate a tasty stew' : 'Ate a hot stew', qual >= 2 ? 8 : qual === 1 ? 6 : 4, 480);
+    if (type === ITEM.SIMPLE && qual >= 1) return this.addThought(p, 'food', qual >= 2 ? 'Ate a fine meal' : 'Ate a tasty meal', qual >= 2 ? 6 : 3, 480);
     this.dropThought(p, 'food'); // a simple or survival meal: no thought, and it clears the last one
   }
   // v0.11 save section ext.food: item freshness (items themselves are saved generically)
-  foodSave() { return { fresh: this.world.items.filter(it => it.alive && it.fresh != null).map(it => [it.id, it.fresh]), first: { ...(this.foodFirst || {}) }, cards: structuredClone(this.cards || []), cardSeq: this.cardSeq || 0 }; }
+  foodSave() { return { fresh: this.world.items.filter(it => it.alive && it.fresh != null).map(it => [it.id, it.fresh]), qual: this.world.items.filter(it => it.alive && it.qual).map(it => [it.id, it.qual]), first: { ...(this.foodFirst || {}) }, cards: structuredClone(this.cards || []), cardSeq: this.cardSeq || 0 }; }
   foodLoad(f) { const w = this.world; for (const it of w.items) if (it.alive && ITEM_INFO[it.type] && ITEM_INFO[it.type].spoil) it.fresh = 1;
-    if (f) for (const [id, v] of f.fresh || []) if (w.items[id]) w.items[id].fresh = v;
+    if (f) { for (const [id, v] of f.fresh || []) if (w.items[id]) w.items[id].fresh = v; for (const [id, q] of f.qual || []) if (w.items[id]) w.items[id].qual = q; }
     this.foodFirst = f && f.first ? { ...f.first } : {}; this.cards = f && f.cards ? structuredClone(f.cards) : []; this.cardSeq = f ? f.cardSeq || 0 : 0; }
   // v0.17 #8: line a bedroll with 1 deer hide (better bedding: +25% rest rate and +3 warm fur bedding thought)
   lineBedWithHide(th) {
@@ -275,7 +277,8 @@ export class Sim {
   spoilTick() {
     this.carcassCheck(); const w = this.world, t = this.outdoorTemp(), tm = t < 0 ? 0 : t > 25 ? 2 : 1; if (!tm) return; const rot = new Set();
     for (const it of w.items) { if (!it.alive) continue; const d = ITEM_INFO[it.type].spoil; if (!d) continue;
-      it.fresh = (it.fresh ?? 1) - tm * (w.roof[w.idx(it.x, it.y)] ? 0.67 : 1) / (d * 24);
+      const thC = w.thing(it.x, it.y), chestMul = thC && thC.kind === K.CHEST ? 0.65 : 1;
+      it.fresh = (it.fresh ?? 1) - tm * (w.roof[w.idx(it.x, it.y)] ? 0.67 : 1) * chestMul / (d * 24);
       if (it.fresh <= 0) { this.res.delete('i' + it.id); w.takeItem(it, it.count); rot.add(it.type); } }
     for (const k of rot) this.log(ROT_MSG[k] || 'Some food has rotted.', 'rot');
   }
@@ -514,7 +517,7 @@ export class Sim {
   }
   endJob(p) { if (p.watch) this.watch.end(p);
     if (p.js && p.js.k === 'rescue') { const q = this.pawns.find(x => x.id === p.js.pid); if (q) { q.beingTended = false; if (q.beingCarried) { q.beingCarried = false; q.tx = p.tx; q.ty = p.ty; q.x = p.x; q.y = p.y; q.px = p.x; q.py = p.y; } } }
-    p.stalking = false; const js = p.js; p.job = null; p.js = null; p.jobName = 'Idle'; p.asleep = false; p.workAnim = 0; p.tool = null; this.releaseAll(p);
+    p.stalking = false; const js = p.js; p.job = null; p.js = null; p.jobName = 'Idle'; p.asleep = false; p.sitting = false; p.workAnim = 0; p.tool = null; this.releaseAll(p);
     if (p.carry && p.carry.type === 'person') p.carry = null;
     else if (p.carry && p.carry.type === 'corpse') { const c = this.corpses.find(x => x.id === p.carry.cid); if (c) { c.carried = false; c.x = p.tx; c.y = p.ty; c.fx = p.x; c.fy = p.y; } p.carry = null; }
     else if (p.carry) { this.world.addItem(p.carry.type, p.tx, p.ty, p.carry.count, p.carry.fresh ?? 1); p.carry = null; }
@@ -545,6 +548,16 @@ export class Sim {
   get work() { return WORK; }
   findStockCell(p, type) {
     const w = this.world; let best = null, bd = 1e9;
+    // v0.18 #6: storage chests act as preferred storage cells
+    if (type !== ITEM.CARCASS) {
+      for (const t of w.things) {
+        if (!t.alive || t.kind !== K.CHEST) continue;
+        const i = w.idx(t.x, t.y); if (this.reserved('s' + i, p)) continue;
+        const it = w.itemAt[i] >= 0 ? w.items[w.itemAt[i]] : null; if (it && (it.type !== type || it.count >= 75)) continue;
+        const d = Math.abs(t.x - p.tx) + Math.abs(t.y - p.ty) - (it ? 6 : 4);
+        if (d < bd) { bd = d; best = { x: t.x, y: t.y, i }; }
+      }
+    }
     for (let i = 0; i < w.zone.length; i++) {
       if (w.zone[i] !== 1 || this.reserved('s' + i, p)) continue; const th = w.thingAt[i]; if (th >= 0) continue;
       const it = w.itemAt[i] >= 0 ? w.items[w.itemAt[i]] : null; if (it && (it.type !== type || it.count >= 75 || type === ITEM.CARCASS)) continue; // carcasses never share a tile
@@ -636,7 +649,7 @@ const WORK = {
     return false;
   },
   haul(p) {
-    const w = this.world; const loose = w.items.filter(it => it.alive && w.zone[w.idx(it.x, it.y)] !== 1);
+    const w = this.world; const loose = w.items.filter(it => { if (!it.alive || w.zone[w.idx(it.x, it.y)] === 1) return false; const th = w.thing(it.x, it.y); return !(th && th.kind === K.CHEST); });
     const it = this.nearest(p, loose, o => 'i' + o.id); return it && this.findStockCell(p, stockType(it.type)) ? this.startJob(p, 'Hauling ' + ITEM_INFO[it.type].name.toLowerCase(), { k: 'haul', it: it.id }) : false;
   },
   // v0.11 butchering: a whole carcass, carried to a free butcher spot and cut into raw meat
@@ -645,6 +658,26 @@ const WORK = {
     const c = this.nearest(p, w.items.filter(it => it.alive && it.type === ITEM.CARCASS), o => 'i' + o.id); if (!c) return false;
     const t = this.nearest({ tx: c.x, ty: c.y }, spots.filter(s => !this.reserved('c' + s.id, p))); if (!t) return false;
     return this.startJob(p, 'Butchering a deer', { k: 'butcher', t: t.id, it: c.id });
+  },
+  // v0.18 #7: fishing at designated riverbank / shallow water tiles
+  fish(p) {
+    const w = this.world; let best = null, bd = 1e9;
+    const isW = (x, y) => w.inb(x, y) && (w.terrain[w.idx(x, y)] === T.SHALLOW || w.terrain[w.idx(x, y)] === T.DEEP);
+    const isBank = (x, y) => w.inb(x, y) && w.walkable(x, y) && w.terrain[w.idx(x, y)] > T.SHALLOW;
+    for (let i = 0; i < w.desig.length; i++) {
+      if (w.desig[i] !== 4 || this.reserved('f' + i, p)) continue;
+      const dx = i % w.W, dy = (i / w.W) | 0;
+      let bx = -1, by = -1, wx = dx, wy = dy;
+      if (isBank(dx, dy)) {
+        for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (isW(dx + ox, dy + oy)) { bx = dx; by = dy; wx = dx + ox; wy = dy + oy; break; }
+      } else if (isW(dx, dy)) {
+        for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (isBank(dx + ox, dy + oy)) { bx = dx + ox; by = dy + oy; wx = dx; wy = dy; break; }
+      }
+      if (bx < 0) continue;
+      const d = Math.abs(bx - p.tx) + Math.abs(by - p.ty);
+      if (d < bd) { bd = d; best = { i, x: bx, y: by, wx, wy }; }
+    }
+    return best ? this.startJob(p, 'Fishing at the river', { k: 'fish', i: best.i, x: best.x, y: best.y, wx: best.wx, wy: best.wy }) : false;
   },
   // v0.11 cooking (sim/food.md §2): keep 2 cooked meals per colonist in stock. Any campfire is a cook spot, a roofed
   // stone hearth a faster one. Stew if there is meat + a potato + 2 more raw, else a simple meal from any 3 raw.
@@ -747,13 +780,22 @@ function* jobWander(sim, p, st) {
   if (st.sad) p.joy = Math.min(1, p.joy + 0.05);
 }
 function* jobEat(sim, p, st) {
-  const it = item(sim, st.it);
+  const it = item(sim, st.it), w = sim.world;
   if (st.ph === 0) { if (!sim.reserve('i' + it.id, p)) return; step(st); }
-  if (st.ph === 1) { if (!(yield* goTo(sim, p, onTile(it.x, it.y), it.x, it.y, st)) || !it.alive) return; const per = ITEM_INFO[it.type].food; st.n = Math.max(1, Math.min(it.count, Math.ceil((0.98 - p.food) / per))); step(st); }
+  if (st.ph === 1) {
+    if (!(yield* goTo(sim, p, onTile(it.x, it.y), it.x, it.y, st)) || !it.alive) return;
+    const per = ITEM_INFO[it.type].food; st.n = Math.max(1, Math.min(it.count, Math.ceil((0.98 - p.food) / per)));
+    const tb = sim.nearest(p, w.things.filter(t => t.alive && t.kind === K.TABLE && Math.hypot(t.x - p.tx, t.y - p.ty) < 12));
+    if (tb) { st.tb = { x: tb.x, y: tb.y }; }
+    step(st);
+  }
+  if (st.ph === 2 && st.tb) { if (yield* goTo(sim, p, onTile(st.tb.x, st.tb.y), st.tb.x, st.tb.y, st)) { p.sitting = true; p.dir = 'S'; st.ateTable = 1; } step(st); }
   yield* work(sim, p, 30, 'eat', null, st);
+  p.sitting = false;
   if (!it.alive) return;
-  const per = ITEM_INFO[it.type].food, fresh = it.fresh ?? 1, got = sim.world.takeItem(it, st.n); p.food = Math.min(1, p.food + got * per);
-  sim.foodThought(p, it.type, fresh);
+  const per = ITEM_INFO[it.type].food, fresh = it.fresh ?? 1, qual = it.qual || 0, got = sim.world.takeItem(it, st.n); p.food = Math.min(1, p.food + got * per * (qual >= 2 ? 1.2 : qual === 1 ? 1.1 : 1));
+  sim.foodThought(p, it.type, fresh, qual);
+  if (st.ateTable) sim.addThought(p, 'table', 'Ate at a table', 3, 480);
 }
 function* jobSleep(sim, p, st) {
   const w = sim.world;
@@ -785,14 +827,26 @@ function* jobJoy(sim, p, st) {
   const w = sim.world;
   if (st.ph === 0) {
     const h = sim.hour, f = sim.fires[0]; let label, x, y;
-    if (f && (h > 17 || h < 6)) { label = 'Relaxing by the fire'; for (let k = 0; k < 12; k++) { x = f.x + Math.round((sim.rng() - 0.5) * 4); y = f.y + Math.round((sim.rng() - 0.5) * 4); if ((x !== f.x || y !== f.y) && w.walkable(x, y)) break; } }
+    if (f && (h >= 17 || h < 6)) {
+      label = 'Relaxing by the fire';
+      // v0.18 #3: prefer the two log seats north-west / north-east of the starting campfire
+      if (w.start && f.x === w.start.x && f.y === w.start.y) {
+        const seats = [[f.x - 1, f.y - 1], [f.x + 1, f.y - 1]];
+        for (let si = 0; si < seats.length; si++) {
+          const [sx, sy] = seats[si], key = 'seat' + si;
+          if (w.inb(sx, sy) && w.walkable(sx, sy) && !sim.reserved(key, p) && sim.reserve(key, p)) { x = sx; y = sy; st.seat = 1; label = 'Sitting by the fire'; break; }
+        }
+      }
+      if (!st.seat) for (let k = 0; k < 12; k++) { x = f.x + Math.round((sim.rng() - 0.5) * 4); y = f.y + Math.round((sim.rng() - 0.5) * 4); if ((x !== f.x || y !== f.y) && w.walkable(x, y)) break; }
+    }
     else if (sim.daylight() < 0.1 && sim.weather.cloud < 0.5) { label = 'Stargazing'; x = p.tx + Math.round((sim.rng() - 0.5) * 8); y = p.ty + Math.round((sim.rng() - 0.5) * 8); }
     else { label = sim.weather.rain > 0.3 ? 'Listening to the rain' : 'Cloudwatching'; x = p.tx + Math.round((sim.rng() - 0.5) * 12); y = p.ty + Math.round((sim.rng() - 0.5) * 12); }
     if (!w.inb(x, y) || !w.walkable(x, y)) { x = p.tx; y = p.ty; }
     p.jobName = label; st.x = x; st.y = y; st.i = 0; step(st);
   }
-  if (st.ph === 1) { if (!(yield* goTo(sim, p, onTile(st.x, st.y), st.x, st.y, st))) return; step(st); }
-  while (st.i < 110 && p.joy < 1) { p.joy = Math.min(1, p.joy + 0.0045); st.i++; yield; }
+  if (st.ph === 1) { if (!(yield* goTo(sim, p, onTile(st.x, st.y), st.x, st.y, st))) return; if (st.seat) { p.sitting = true; p.dir = 'S'; } step(st); }
+  while (st.i < 110 && p.joy < 1) { if (st.seat) { p.sitting = true; p.dir = 'S'; } p.joy = Math.min(1, p.joy + 0.0045); st.i++; yield; }
+  p.sitting = false;
 }
 function* fetchWood(sim, p, need, f, type = ITEM.WOOD) { // f: its own resumable state (st.fw); v0.11: or stone
   const w = sim.world;
@@ -863,8 +917,10 @@ function* jobCook(sim, p, st) {
     const fresh = it.fresh ?? 1; w.takeItem(it, k.n); sim.res.delete('i' + it.id); p.bag.push({ type: it.type, n: k.n, fresh }); st.i++; st.go = null;
   }
   if (st.ph === 2) { if (!cookSpeed(sim, t) || !(yield* goTo(sim, p, adjT(t), t.x, t.y, st)) || !cookSpeed(sim, t)) return; face(p, t.x, t.y); if (t.kind === K.FIRE) t.cook = 1; step(st); }
-  if (!(yield* work(sim, p, Math.round((st.r === ITEM.STEW ? 150 : 120) / cookSpeed(sim, t)), 'cook', i => { if (!cookSpeed(sim, t)) return false; t.cooking = sim.stats.ticks; if (i % 48 === 1) sim.hearing.emit(t.x + 0.5, t.y + 0.5, 0.15, 'cook', p); }, st))) return;
-  p.bag = null; w.addItem(st.r, p.tx, p.ty, 1);
+  if (!(yield* work(sim, p, Math.round((st.r === ITEM.STEW ? 150 : 120) / (cookSpeed(sim, t) * (p.skills.cook || 1))), 'cook', i => { if (!cookSpeed(sim, t)) return false; t.cooking = sim.stats.ticks; if (i % 48 === 1) sim.hearing.emit(t.x + 0.5, t.y + 0.5, 0.15, 'cook', p); }, st))) return;
+  p.bag = null; sim.xp(p, 'cook', XP.cookMeal);
+  const cLvl = (p.sk && p.sk.cook ? p.sk.cook.lvl : 0), qual = cLvl >= 6 ? 2 : cLvl >= 3 ? 1 : 0;
+  const meal = w.addItem(st.r, p.tx, p.ty, 1); if (meal && qual) meal.qual = Math.max(meal.qual || 0, qual);
   const F = sim.foodFirst ||= {}; if (!F[st.r]) { F[st.r] = 1; sim.log(p.name.split(' ')[0] + (st.r === ITEM.STEW ? ' cooked the first hearty stew.' : ' cooked the colony\'s first hot meal.'), 'cook'); } // first of each kind only: cooking is routine
 }
 function* jobChop(sim, p, st) {
@@ -1102,4 +1158,16 @@ function* jobRescue(sim, p, st) {
   }
 }
 
-export const JOBS = { cook: jobCook, butcher: jobButcher, flee: jobFlee, hunt: jobHunt, goto: jobGoto, wander: jobWander, eat: jobEat, sleep: jobSleep, joy: jobJoy, build: jobBuild, chop: jobChop, forage: jobForage, sow: jobSow, tend: jobTend, harvest: jobHarvest, mine: jobMine, haul: jobHaul, rescue: jobRescue, bury: jobBury, mercy: jobMercy };
+function* jobFish(sim, p, st) {
+  const w = sim.world;
+  if (st.ph === 0) { if (!sim.reserve('f' + st.i, p)) return; step(st); }
+  if (st.ph === 1) { if (!(yield* goTo(sim, p, onTile(st.x, st.y), st.x, st.y, st))) return; face(p, st.wx, st.wy); step(st); }
+  if (!(yield* work(sim, p, 150, 'rod', () => w.desig[st.i] === 4, st))) return;
+  w.desig[st.i] = 0;
+  const n = 1 + (sim.rng() < 0.45 ? 1 : 0);
+  w.addItem(ITEM.FISH, st.x, st.y, n, 1);
+  sim.xp(p, 'awareness', 12);
+  const F = sim.foodFirst ||= {};
+  if (!F.fish) { F.fish = 1; sim.log(p.name.split(' ')[0] + ' caught the colony\'s first fish from the river.', 'cook'); }
+}
+export const JOBS = { fish: jobFish, cook: jobCook, butcher: jobButcher, flee: jobFlee, hunt: jobHunt, goto: jobGoto, wander: jobWander, eat: jobEat, sleep: jobSleep, joy: jobJoy, build: jobBuild, chop: jobChop, forage: jobForage, sow: jobSow, tend: jobTend, harvest: jobHarvest, mine: jobMine, haul: jobHaul, rescue: jobRescue, bury: jobBury, mercy: jobMercy };

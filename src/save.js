@@ -6,11 +6,11 @@
 // Versioned: SAVE_VERSION + MIGRATE[v] (v -> v+1). Later systems (sim/animals.md, food.md, seasons.md, visitors.md,
 // health.md) get their own optional section in `ext` (ext.animals, ext.food, ext.seasons, ext.visitors, ext.health):
 // a loader that doesn't know a section keeps it untouched, and a save without one just means "not started yet".
-import { Sim, withHunt, withFood } from './sim.js';
+import { Sim, withHunt, withFood, withFish } from './sim.js';
 import { derive } from './people.js';
 import { storySave, storyLoad } from './storyteller.js';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export const EXT_SECTIONS = ['animals', 'food', 'seasons', 'visitors', 'health']; // all filled as of v0.14
 const MIGRATE = {
   // v0.9 -> v0.10: pawns gain the health stub + hunting (sim/animals.md, health.md §11); animals come from the fresh world
@@ -54,6 +54,8 @@ const MIGRATE = {
   },
   // v0.16 -> v0.17: hides as items and optional fur-lined bedrolls (th.fur); all fields default cleanly
   6: d => { d.v = 7; return d; },
+  // v0.17 -> v0.18: cooking skill (p.sk.cook) and optional meal quality (it.qual)
+  7: d => { for (const p of (d.pawns || [])) { p.sk = p.sk || {}; if (!p.sk.cook) p.sk.cook = { lvl: 0, xp: 0 }; if (p.work && !p.workRaw) p.work = withFish(p.work); } d.v = 8; return d; },
 };
 export function migrate(d) {
   if (!d || d.game !== 'colony-world') throw new Error('not a Colony World save');
@@ -127,7 +129,7 @@ export function snapshot(sim, R = null) {
   const thing = t => { const o = { ...t }; delete o.id; return o; }; // dead ones too: a saved job may still point at one
   const pawn = p => { const o = {}; for (const k in p) if (!PAWN_SKIP.has(k) && k[0] !== '_') o[k] = p[k]; o.bed = p.bed ? p.bed.id : null; if (p.watch) { const { o: _o, ...wt } = p.watch; o.watch = wt; } return structuredClone(o); };
   return {
-    game: 'colony-world', v: SAVE_VERSION, app: 'v0.17', seed: w.seed, savedAt: Date.now(),
+    game: 'colony-world', v: SAVE_VERSION, app: 'v0.18', seed: w.seed, savedAt: Date.now(),
     sim: { minute: sim.minute, rng: sim.rng.state(), weather: { ...sim.weather }, wetness: sim.wetness, wind: sim.wind, coldSnapUntil: sim.coldSnapUntil, heatWaveUntil: sim.heatWaveUntil, events: [...sim.events], nextEvent: sim.nextEvent,
       res: [...sim.res], pathBudget: sim.pathBudget, pendingBP: structuredClone(sim.pendingBP), stats: { ...sim.stats, expanded: sim.pf.expanded }, levelUps: structuredClone(sim.levelUps), levelSeq: sim.levelSeq || 0, sightLogNext: sim.sightLogNext || 0,
       logs: structuredClone(sim.logs || []), letters: structuredClone(sim.letters || []) },

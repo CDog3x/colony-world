@@ -288,6 +288,53 @@ export class Renderer {
         else if (sh > 0.55 && hv > 0.95) { // mushrooms
           for (let k = 0; k < 3; k++) { const mx = bx + ts * (0.3 + hash2(x + k, y, 117) * 0.4), my = by + ts * (0.3 + hash2(x, y + k, 118) * 0.4); g.fillStyle = '#E6D8B8'; g.fillRect(mx - 0.5, my, 1.2, ts * 0.05); g.fillStyle = k ? '#C8A878' : '#B85A3A'; g.beginPath(); g.ellipse(mx, my, ts * 0.04, ts * 0.025, 0, 3.14, 6.29); g.fill(); } }
       }
+      // v0.18 #2: seasonal ground detail (baked into chunks, zero per-frame cost)
+      if (!blocked && sd > 2.8) {
+        const sn = (LOOK ? LOOK.name : 'Spring').toLowerCase();
+        // Spring & summer wildflowers: fuller daisy/buttercup/bluebell/poppy clusters on sunny grass
+        if ((t === T.GRASS || t === T.LUSH) && sh < 0.45 && path < 1 && (sn.includes('spring') || sn.includes('summer') || sn.includes('thaw'))) {
+          const fh = hash2(x, y, 141);
+          if (fh > 0.62) {
+            const pal = sn.includes('summer') ? ['#F4C948', '#7FAEE8', '#E67A5A', '#F6F2E4'] : ['#F7F4E8', '#F2D66A', '#B69CE0', '#E8A8C2'];
+            const cnt = 3 + ((fh * 10) | 0) % 4;
+            for (let k = 0; k < cnt; k++) {
+              const fx = bx + ts * (0.14 + hash2(x * 7 + k, y, 142) * 0.72), fy = by + ts * (0.14 + hash2(x, y * 7 + k, 143) * 0.72);
+              g.strokeStyle = 'rgba(42,74,26,0.75)'; g.lineWidth = 1; g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx, fy + ts * 0.085); g.stroke();
+              const r = Math.max(1.2, ts * 0.038);
+              g.fillStyle = pal[(k + x + y) & 3]; g.beginPath(); g.arc(fx, fy, r, 0, 7); g.fill();
+              g.fillStyle = '#5a4218'; g.fillRect(fx - 0.5, fy - 0.5, 1.1, 1.1);
+            }
+          }
+        }
+        // Autumn fallen leaves: burnt orange, russet, gold, amber across grass/dirt/paths (denser under canopy)
+        if ((t === T.GRASS || t === T.LUSH || t === T.DIRT || t === T.MUD) && (sn.includes('turning') || sn.includes('autumn') || sn.includes('frost'))) {
+          const lh = hash2(x, y, 145), thresh = sh > 0.12 ? 0.25 : 0.58;
+          if (lh > thresh) {
+            const pal = ['#C96828', '#A84224', '#DDA334', '#B87A2E', '#964820'];
+            const cnt = (sh > 0.2 ? 5 : 3) + ((lh * 10) | 0) % 4;
+            for (let k = 0; k < cnt; k++) {
+              const lx = bx + ts * (0.1 + hash2(x * 11 + k, y, 146) * 0.8), ly = by + ts * (0.1 + hash2(x, y * 11 + k, 147) * 0.8);
+              const a = hash2(k, x * 3 + y, 148) * 3.14, rx = Math.max(1.3, ts * 0.048), ry = rx * 0.56;
+              g.fillStyle = 'rgba(28,16,8,0.28)'; g.beginPath(); g.ellipse(lx + 0.7, ly + 0.8, rx, ry, a, 0, 7); g.fill();
+              g.fillStyle = pal[(k + x * 3 + y) % pal.length]; g.beginPath(); g.ellipse(lx, ly, rx, ry, a, 0, 7); g.fill();
+            }
+          }
+        }
+        // Winter frost / snow sparkle: crisp 4-point crystalline glints on frosted/snowy ground
+        if (LOOK && (sn.includes('winter') || LOOK.frost > 0.2 || LOOK.snow > 0.2) && t !== T.DEEP && t !== T.SHALLOW) {
+          const wh = hash2(x, y, 151);
+          if (wh > 0.52) {
+            const cnt = 2 + ((wh * 10) | 0) % 3;
+            for (let k = 0; k < cnt; k++) {
+              const gx = bx + ts * (0.12 + hash2(x * 13 + k, y, 152) * 0.76), gy = by + ts * (0.12 + hash2(x, y * 13 + k, 153) * 0.76);
+              const sp = Math.max(1.4, ts * (0.045 + hash2(x + k, y, 154) * 0.03));
+              g.strokeStyle = k % 2 ? 'rgba(244,250,255,0.88)' : 'rgba(182,216,246,0.78)'; g.lineWidth = 1;
+              g.beginPath(); g.moveTo(gx - sp, gy); g.lineTo(gx + sp, gy); g.moveTo(gx, gy - sp); g.lineTo(gx, gy + sp); g.stroke();
+              g.fillStyle = '#FFFFFF'; g.fillRect(gx - 0.6, gy - 0.6, 1.2, 1.2);
+            }
+          }
+        }
+      }
       // reeds along the bank
       if (!blocked && sd > 2.4 && sd < 3.8 && t !== T.DEEP && hash2(x, y, 81) > 0.5) { const cx = bx + hash2(x, y, 82) * ts, cy = by + hash2(y, x, 83) * ts; for (let k = 0; k < 6; k++) { const a = -1.57 + (k - 2.5) * 0.12; g.strokeStyle = k % 2 ? sw('#6d7a3a') : sw('#495a26'); g.lineWidth = Math.max(1, ts * 0.028); g.beginPath(); g.moveTo(cx + (k - 2.5) * ts * 0.025, cy); g.lineTo(cx + Math.cos(a) * ts * 0.4, cy + Math.sin(a) * ts * 0.45); g.stroke(); } g.fillStyle = '#5a3a22'; g.fillRect(cx - ts * 0.02, cy - ts * 0.42, ts * 0.04, ts * 0.1); }
       // bank cobbles (style frame: grey stones lining the stream)
@@ -537,6 +584,7 @@ export class Renderer {
     { const D = this.sim.fogD(); if (D > 0 && !this.sim.snowing && this.sim.weather.rain < 0.1) drawWisps(this, g, dt, D); }
     this.drawObjects(g, x0, y0, x1, y1, alpha, dt);
     this.drawRoofs(g);
+    this.drawWildlife(g, dt, x0, y0, x1, y1);
     this.vision.drawVeil(g); this.vision.drawLandmarks(g); // never-seen land: veil + landmarks, lit by the composite below (v0.5.2)
     this.drawLight(g);
     this.drawThreats(g); // v0.10: wolf eye-shine + hostile ring, after the grade (art/animals.md §3)
@@ -584,7 +632,7 @@ export class Renderer {
       const [sx, sy] = this.toScreen(x + hash2(x, y, 4) * 0.7, y + 0.2 + ((tm * 0.22 + hash2(x, y, 5)) % 1) * 0.6); g.moveTo(sx, sy); g.lineTo(sx + Z * 0.22 * k, sy);
     }
     g.strokeStyle = `rgba(${lerp(190, 214, dl) | 0},${lerp(206, 236, dl) | 0},${lerp(240, 226, dl) | 0},${0.25 + dl * 0.3})`; g.stroke(); // v0.16 #9d: moonlit glints at night
-    this.drawWaterSky(g, x0, y0, x1, y1, dl); this.drawFlowStreaks(g, x0, y0, x1, y1, dl);
+    this.drawWaterSky(g, x0, y0, x1, y1, dl); this.drawFlowStreaks(g, x0, y0, x1, y1, dl); this.drawShoreRipples(g, x0, y0, x1, y1, dl); this.drawJumpingFish(g, x0, y0, x1, y1, dl);
     const wet = s.wetness; if (wet > 0.08) { let c = 0;
       for (let y = y0; y <= y1 && c < 12; y++) for (let x = x0; x <= x1 && c < 12; x++) { const i = w.idx(x, y), t = w.terrain[i]; if (!(t === T.DIRT || t === T.MUD || w.path[i] || w.zone[i] === 2) || w.roof[i] || w.thingAt[i] >= 0 || hash2(x, y, 33) < 0.72) continue; c++;
         const [sx, sy] = this.toScreen(x + 0.5, y + 0.5); const rx = Z * (0.25 + hash2(x, y, 34) * 0.25) * Math.min(1, wet * 1.6), ry = rx * 0.55;
@@ -616,6 +664,58 @@ export class Renderer {
       const [sx, sy] = this.toScreen(cx, cy); g.moveTo(sx - tx * len * Z * 0.5, sy - ty * len * Z * 0.5); g.lineTo(sx + tx * len * Z * 0.5, sy + ty * len * Z * 0.5);
     }
     g.stroke();
+  }
+  // v0.18 #4a: gentle pulsing shoreline ripples along shallow water bordering the bank (explored tiles only)
+  drawShoreRipples(g, x0, y0, x1, y1, dl) {
+    if (LOOK && LOOK.ice > 0.5) return; // frozen shore in winter
+    const w = this.w, Z = this.cam.zoom, tm = this.time, v = this.vision, SS = v.SS, on = v.enabled, W = w.W; let n = 0;
+    g.lineCap = 'round'; g.lineWidth = Math.max(1, Z * 0.028);
+    g.strokeStyle = `rgba(222,240,242,${0.14 + dl * 0.16})`; g.beginPath();
+    for (let y = y0; y <= y1 && n < 18; y++) for (let x = x0; x <= x1 && n < 18; x++) {
+      if (x < 1 || y < 1 || x >= W - 1 || y >= w.H - 1) continue;
+      const i = y * W + x; if (w.terrain[i] !== T.SHALLOW || hash2(x, y, 41) > 0.42) continue;
+      if (on && !(SS[i] > 0.5)) continue;
+      const eLand = w.terrain[i + 1] > T.SHALLOW, wLand = w.terrain[i - 1] > T.SHALLOW;
+      if (!eLand && !wLand) continue;
+      const dir = eLand ? 1 : -1, p = (tm * 0.42 + hash2(x, y, 42)) % 1, env = Math.sin(p * Math.PI);
+      if (env < 0.12) continue; n++;
+      const [sx, sy] = this.toScreen(x + 0.5 + dir * (0.18 + p * 0.24), y + 0.25 + hash2(x, y, 43) * 0.5);
+      const len = Z * (0.18 + 0.12 * env);
+      g.moveTo(sx, sy - len); g.quadraticCurveTo(sx + dir * Z * 0.05 * env, sy, sx, sy + len);
+    }
+    g.stroke();
+  }
+  // v0.18 #4b: occasional silver fish leaping in an arc out of explored river tiles with splash rings
+  drawJumpingFish(g, x0, y0, x1, y1, dl) {
+    if ((LOOK && LOOK.ice > 0.5) || this.cam.zoom < 18) return;
+    const w = this.w, Z = this.cam.zoom, tm = this.time, v = this.vision, SS = v.SS, on = v.enabled, W = w.W; let n = 0;
+    for (let y = y0; y <= y1 && n < 2; y++) for (let x = x0; x <= x1 && n < 2; x++) {
+      if (!w.inb(x, y)) continue; const i = y * W + x, t = w.terrain[i];
+      if (t !== T.DEEP && t !== T.SHALLOW) continue;
+      if (hash2(x, y, 46) > 0.09) continue;
+      if (on && !(SS[i] > 0.5)) continue;
+      const u = (tm * 0.55 + hash2(x, y, 47) * 19) % 7.5;
+      if (u > 1.25) continue;
+      n++;
+      const fx0 = x + 0.3 + hash2(x, y, 48) * 0.4, fy0 = y + 0.3 + hash2(x, y, 49) * 0.4;
+      const dir = hash2(x, y, 50) > 0.5 ? 1 : -1;
+      const [sx0, sy0] = this.toScreen(fx0, fy0);
+      if (u < 0.72) {
+        const q = u / 0.72, arcX = sx0 + dir * (q - 0.5) * Z * 0.55, arcY = sy0 - Math.sin(q * Math.PI) * Z * 0.48;
+        const ang = Math.atan2(-Math.cos(q * Math.PI) * 0.85, dir * 0.55);
+        g.save(); g.translate(arcX, arcY); g.rotate(ang);
+        const fl = Math.max(3.5, Z * 0.16), fw = fl * 0.38;
+        g.fillStyle = '#c8e0ec'; g.beginPath(); g.ellipse(0, 0, fl * 0.55, fw * 0.5, 0, 0, 7); g.fill();
+        g.fillStyle = '#5c7f92'; g.beginPath(); g.ellipse(0, -fw * 0.16, fl * 0.48, fw * 0.24, 0, 0, 7); g.fill();
+        g.fillStyle = '#9ab8c8'; g.beginPath(); g.moveTo(-fl * 0.45, 0); g.lineTo(-fl * 0.82, -fw * 0.55); g.lineTo(-fl * 0.82, fw * 0.55); g.closePath(); g.fill();
+        g.restore();
+      }
+      if (u > 0.58) {
+        const sq = (u - 0.58) / 0.67, ex = sx0 + dir * 0.5 * Z * 0.55, r = Z * (0.06 + sq * 0.28);
+        g.strokeStyle = `rgba(224,242,248,${(1 - sq) * (0.35 + dl * 0.35)})`; g.lineWidth = Math.max(1, Z * 0.025);
+        g.beginPath(); g.ellipse(ex, sy0, r, r * 0.52, 0, 0, 7); g.stroke();
+      }
+    }
   }
   drawStockpiles(g, x0, y0, x1, y1) {
     const w = this.w, Z = this.cam.zoom; g.strokeStyle = 'rgba(242,235,221,0.28)'; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath();
@@ -673,6 +773,8 @@ export class Renderer {
           case K.BUTCHER: { const paint = (cg, x, y) => { drawButcherBlock(cg, x, y, Z, { used: !!th.used }); drawHideRack(cg, x + Z, y, Z, th.hide ? {} : { hide: null }); }; this.foodSprite('butcher' + (th.used ? 1 : 0) + (th.hide ? 1 : 0), g, sx, sy, Z, 2.2, 1.5, 0.1, 0.4, paint, () => paint(g, sx, sy)); break; } // v0.11 (art/food.md)
           case K.CROP: { if (LOOK && LOOK.fallow) break; const st = th.growth >= 1 ? 3 : th.growth > 0.55 ? 2 : th.growth > 0.2 ? 1 : 0; const c = this.crops[st]; if (th.health < 0.5) g.globalAlpha = 0.6; g.drawImage(c, sx, sy, Z, Z); g.globalAlpha = 1; break; }
           case K.GRAVE: { const gr = (s.graves || []).find(q => q.id === th.graveId) || { race: th.race, dug: 1, name: th.name }; const snow = (s.snowCover || 0) > 0.25; drawGrave(g, gr, sx, sy, Z, snow, true); break; }
+          case K.TABLE: POL.drawTable(g, sx, sy, Z); break;
+          case K.CHEST: POL.drawChest(g, sx, sy, Z, w.itemAt[w.idx(x, y)] >= 0); break;
         }
       }
       const pits = pitsByRow.get(y); if (pits) for (const gr of pits) { const [gx, gy] = this.toScreen(gr.x, gr.y); drawGrave(g, gr, gx, gy, Z, (s.snowCover || 0) > 0.25, false); }
@@ -850,6 +952,19 @@ export class Renderer {
     else if (it.type === 'meal_simple' || it.type === 'stew') { const m = Math.min(4, it.count), f = it.type === 'stew' ? drawStew : drawMealSimple; this.foodSprite(it.type + m, g, cx, cy, Z, 1, 1.2, 0.5, 0.7, (cg, x, y) => f(cg, x, y, Z, m), () => f(g, cx, cy, Z, m)); }
     else if (it.type === 'carcass') drawCarcass(g, this.animalSet('doe'), 'deer', cx, cy, Z, (it.x + it.y) & 1);
     else if (it.type === 'stone') { g.fillStyle = P.stone[1]; g.beginPath(); g.ellipse(cx, cy, Z * 0.22, Z * 0.15, 0.3, 0, 7); g.fill(); g.fillStyle = P.stone[2]; g.beginPath(); g.ellipse(cx - Z * 0.06, cy - Z * 0.04, Z * 0.1, Z * 0.06, 0.3, 0, 7); g.fill(); }
+    else if (it.type === 'fish') {
+      const cnt = Math.min(2, it.count);
+      for (let k = 0; k < cnt; k++) {
+        const fx = cx + (k ? Z * 0.06 : -Z * 0.05), fy = cy + (k ? -Z * 0.06 : Z * 0.06), ang = k ? -0.25 : 0.2;
+        g.save(); g.translate(fx, fy); g.rotate(ang);
+        const fl = Z * 0.24, fw = Z * 0.1;
+        g.fillStyle = '#a8cad8'; g.beginPath(); g.ellipse(0, 0, fl, fw, 0, 0, 7); g.fill();
+        g.fillStyle = '#4e7284'; g.beginPath(); g.ellipse(0, -fw * 0.35, fl * 0.85, fw * 0.45, 0, 0, 7); g.fill();
+        g.fillStyle = '#7ea6b8'; g.beginPath(); g.moveTo(-fl * 0.85, 0); g.lineTo(-fl * 1.35, -fw * 0.9); g.lineTo(-fl * 1.35, fw * 0.9); g.closePath(); g.fill();
+        g.fillStyle = '#1d2830'; g.beginPath(); g.arc(fl * 0.55, -fw * 0.15, Math.max(1, Z * 0.022), 0, 7); g.fill();
+        g.restore();
+      }
+    }
     else if (it.type === 'hide') { for (let k = 0; k < Math.min(3, it.count); k++) { const yy = cy + Z * (0.08 - k * 0.09); g.fillStyle = '#9C7046'; g.beginPath(); g.roundRect(cx - Z * 0.28, yy - Z * 0.11, Z * 0.56, Z * 0.2, Z * 0.08); g.fill(); g.strokeStyle = 'rgba(42,26,14,0.7)'; g.lineWidth = Math.max(1, Z * 0.025); g.stroke(); g.fillStyle = '#DEC8A2'; g.beginPath(); g.ellipse(cx + Z * 0.22, yy - Z * 0.01, Z * 0.06, Z * 0.085, 0, 0, 7); g.fill(); g.strokeStyle = '#5c3d22'; g.lineWidth = Math.max(1, Z * 0.028); g.beginPath(); g.moveTo(cx - Z * 0.04, yy - Z * 0.11); g.lineTo(cx - Z * 0.04, yy + Z * 0.09); g.stroke(); } }
     else { // basket of berries / potatoes
       g.fillStyle = '#8a6236'; g.beginPath(); g.ellipse(cx, cy + Z * 0.05, Z * 0.27, Z * 0.18, 0, 0, 7); g.fill(); g.strokeStyle = 'rgba(60,40,20,0.6)'; g.lineWidth = 1; g.stroke();
@@ -872,15 +987,35 @@ export class Renderer {
     // visitor ids are strings ('raider3'); a string here makes step NaN and crashes drawImage
     const pid = typeof p.id === 'number' ? p.id : (p.n || 0);
     if (p.asleep) { const th = this.w.thing(p.tx, p.ty); if (th && th.kind === K.BED) return; const f = fr.sleep, k = Math.max(Z, 30) / S; g.drawImage(f, cx - f.width * k / 2, cy - f.height * k / 2, f.width * k, f.height * k); const zz = (this.time * 0.6 + pid * 0.3) % 1; g.fillStyle = `rgba(230,240,255,${1 - zz})`; g.font = `700 ${Math.round(Z * 0.28)}px system-ui`; g.fillText('z', cx + Z * 0.2 + zz * Z * 0.15, cy - Z * 0.25 - zz * Z * 0.35); return; }
-    const moving = p.moving > 0; const step = moving ? (Math.floor(this.time * 7 + pid) % 2) + 1 : 0; const bob = moving ? Math.abs(Math.sin(this.time * 14 + pid)) * Z * 0.03 : 0;
-    const k = Math.max(Z, 30) / S; const idle = !moving && !p.workAnim && this.vision.enabled ? this.vision.idleDir(p) : null; const f = fr[idle || p.dir || 'S'][step]; if (!f) return;
+    const moving = p.moving > 0; const step = moving ? (Math.floor(this.time * 7 + pid) % 2) + 1 : 0;
+    const seated = !!p.sitting && !moving;
+    // v0.18 #3: subtle idle life (gentle breathing, occasional look-around glance, brief stretch) + seated posture on log seats / stools
+    const idleFree = !moving && !p.workAnim && !seated;
+    const cyc = (this.time + pid * 4.3) % 13, stretch = idleFree && cyc < 1.5 ? Math.sin((cyc / 1.5) * Math.PI) : 0;
+    const lookCyc = (this.time + pid * 2.9) % 7.5;
+    const lookDir = idleFree && stretch < 0.05 && lookCyc > 5.4 ? (Math.floor((this.time + pid) / 7.5) & 1 ? 'E' : 'W') : null;
+    const bob = moving ? Math.abs(Math.sin(this.time * 14 + pid)) * Z * 0.03 : seated ? Math.sin(this.time * 1.8 + pid) * Z * 0.01 : Math.sin(this.time * 2.3 + pid * 1.7) * Z * 0.012 + stretch * Z * 0.055;
+    const k = Math.max(Z, 30) / S; const idle = idleFree && this.vision.enabled ? this.vision.idleDir(p) : null; const f = fr[idle || lookDir || p.dir || 'S'][step]; if (!f) return;
     const fogD = this.sim.fogD();
-    if (!(fogD > 0)) { const Zs = Math.max(Z, 30); g.fillStyle = sw('rgba(20,32,15,0.5)'); g.beginPath(); g.ellipse(cx + Zs * 0.04, cy + Z * 0.32, Zs * 0.29, Zs * 0.1, 0, 0, 7); g.fill(); }
+    if (!(fogD > 0)) { const Zs = Math.max(Z, 30); g.fillStyle = sw('rgba(20,32,15,0.5)'); g.beginPath(); g.ellipse(cx + Zs * 0.04, cy + Z * (seated ? 0.28 : 0.32), Zs * (seated ? 0.26 : 0.29), Zs * 0.1, 0, 0, 7); g.fill(); }
     if (p === this.selected && !p.kind) { g.strokeStyle = 'rgba(255,242,194,0.95)'; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy + Z * 0.32, Z * 0.42, Z * 0.17, 0, 0, 7); g.stroke(); }
     // frame: 64×90 (+2px outline pad); feet at (32,80) -> tile centre + 0.3 tile (v0.8: +10 units headroom for race crests)
-    const fx = cx - (2 + 32) * k, fy = cy + Z * 0.3 - (2 + 70 + PAWN_OY) * k - bob;
+    const sitDrop = seated ? Z * 0.1 : 0;
+    const fx = cx - (2 + 32) * k, fy = cy + Z * 0.3 + sitDrop - (2 + 70 + PAWN_OY) * k - bob;
     if (p.tool && p.workAnim && p.tool !== 'eat') this.drawTool(g, p, cx, fy + PAWN_OY * k, k, true);
-    g.drawImage(f, fx, fy, f.width * k, f.height * k);
+    if (seated) {
+      // Seated posture: tuck lower legs slightly so the colonist sits cleanly on the log seat or stool
+      g.drawImage(f, 0, 0, f.width, f.height * 0.88, fx, fy + f.height * k * 0.08, f.width * k, f.height * k * 0.82);
+    } else {
+      g.drawImage(f, fx, fy, f.width * k, f.height * k * (1 + stretch * 0.04));
+      if (stretch > 0.25) { // brief raised-arms stretch accent
+        const armY = fy + (44 + PAWN_OY) * k, lift = stretch * 14 * k;
+        g.strokeStyle = 'rgba(24,18,12,0.85)'; g.lineWidth = Math.max(2, 4.2 * k); g.lineCap = 'round';
+        g.beginPath(); g.moveTo(cx - 10 * k, armY); g.lineTo(cx - 15 * k, armY - lift); g.moveTo(cx + 10 * k, armY); g.lineTo(cx + 15 * k, armY - lift); g.stroke();
+        g.strokeStyle = p.shirt || '#5B6B78'; g.lineWidth = Math.max(1.4, 2.8 * k);
+        g.beginPath(); g.moveTo(cx - 10 * k, armY); g.lineTo(cx - 15 * k, armY - lift); g.moveTo(cx + 10 * k, armY); g.lineTo(cx + 15 * k, armY - lift); g.stroke();
+      }
+    }
     if (p.tool && p.workAnim && p.tool !== 'eat') this.drawTool(g, p, cx, fy + PAWN_OY * k, k, false);
     const cv = p.carry || (p.bag && p.bag.length ? p.bag[p.bag.length - 1] : null); // v0.11: a cook's ingredient bag shows as the last thing picked up
     if (cv && (cv.type === 'corpse' || cv.type === 'person')) {
@@ -926,6 +1061,21 @@ export class Renderer {
   }
   drawTool(g, p, cx, fy, k, behind) {
     const dir = p.dir; if ((dir === 'N') !== behind) return; // tool behind the body when facing away
+    if (p.tool === 'rod') { // v0.18 #7: willow fishing rod, taut line, and red-white bobber on the river
+      const dx = dir === 'E' ? 1 : dir === 'W' ? -1 : 0, dy = dir === 'S' ? 1 : dir === 'N' ? -1 : 0;
+      const hx = cx + (dx ? dx * 12 * k : 10 * k), hy = fy + 48 * k;
+      const tx = hx + (dx ? dx * 42 * k : 16 * k), ty = hy + (dy ? dy * 30 * k : -18 * k);
+      const bx = tx + (dx ? dx * 18 * k : 0), by = ty + (dy > 0 ? 28 * k : dy < 0 ? -12 * k : 38 * k) + Math.sin(this.time * 4.5) * 2 * k;
+      g.strokeStyle = '#6c4a28'; g.lineWidth = Math.max(1.5, 2.5 * k); g.lineCap = 'round';
+      g.beginPath(); g.moveTo(hx, hy); g.quadraticCurveTo((hx + tx) * 0.5, Math.min(hy, ty) - 10 * k, tx, ty); g.stroke();
+      g.strokeStyle = 'rgba(232,242,246,0.75)'; g.lineWidth = Math.max(0.8, 1.1 * k);
+      g.beginPath(); g.moveTo(tx, ty); g.lineTo(bx, by); g.stroke();
+      const br = Math.max(2, 3.2 * k), rr = (6 + ((this.time * 12) % 10)) * k;
+      g.strokeStyle = 'rgba(220,242,248,0.45)'; g.lineWidth = Math.max(0.8, k); g.beginPath(); g.ellipse(bx, by + 1 * k, rr, rr * 0.5, 0, 0, 7); g.stroke();
+      g.fillStyle = '#e04a38'; g.beginPath(); g.arc(bx, by, br, Math.PI, 0); g.fill();
+      g.fillStyle = '#f6f2e8'; g.beginPath(); g.arc(bx, by, br, 0, Math.PI); g.fill();
+      return;
+    }
     if (p.tool === 'bow') { // v0.10: a short bow held out toward the deer, drawn taut while aiming (no swing)
       const side = dir === 'W' ? -1 : 1, hx = cx + side * 18 * k, hy = fy + 48 * k, R = 15 * k, c0 = hx - side * R * 0.55, a0 = side > 0 ? 0 : Math.PI;
       const tipx = c0 + side * R * Math.cos(0.95), tipy = R * Math.sin(0.95), nx = tipx - side * (3 + 5 * Math.min(1, (p.workAnim % 48) / 30)) * k;
@@ -1136,6 +1286,98 @@ export class Renderer {
     g.stroke(); this.splash = this.splash.filter(sp => sp.t < 1);
     if (clipped) g.restore();
   }
+  // v0.18 #1: purely visual, cheap ambient wildlife (birds + butterflies). Respects fog-of-war (never drawn over unseen land).
+  initWildlife() {
+    const w = this.w, st = w.start || { x: w.W >> 1, y: w.H >> 1 }, trees = [];
+    for (let y = Math.max(1, st.y - 18); y < Math.min(w.H - 1, st.y + 18); y++)
+      for (let x = Math.max(1, st.x - 18); x < Math.min(w.W - 1, st.x + 18); x++) {
+        const th = w.thing(x, y); if (th && th.kind === K.TREE) trees.push([x + 0.5, y + 0.35]);
+      }
+    const bCols = [['#6e523a', '#b69066'], ['#46709a', '#c46c40'], ['#504642', '#c85c3a'], ['#7a6b38', '#e0c668'], ['#5a4c3e', '#d6c8b0']];
+    this._birds = [];
+    for (let i = 0; i < 5; i++) {
+      const a = hash2(i, 1, w.seed + 501) * 6.283, r = 2 + hash2(i, 2, w.seed + 501) * 7;
+      const sx = st.x + Math.cos(a) * r, sy = st.y + Math.sin(a) * r;
+      const tgt = trees.length ? trees[Math.floor(hash2(i, 3, w.seed + 501) * trees.length)] : [st.x + 5, st.y - 3];
+      this._birds.push({ x: sx, y: sy, tx: tgt[0], ty: tgt[1], z: i % 2 ? 0.85 : 0.08, state: i % 2 ? 'fly' : 'perch', t: hash2(i, 4, w.seed + 501) * 3, dur: 3.5 + hash2(i, 5, w.seed + 501) * 3, col: bCols[i % bCols.length], ph: i * 1.7 });
+    }
+    const bfCols = ['#f4cc58', '#f6f1dc', '#9ac6ec', '#ec9454', '#f2b8d0', '#f4cc58'];
+    this._butterflies = [];
+    const flowers = [];
+    for (let y = Math.max(1, st.y - 12); y < Math.min(w.H - 1, st.y + 12); y++)
+      for (let x = Math.max(1, st.x - 12); x < Math.min(w.W - 1, st.x + 12); x++) {
+        const idx = w.idx(x, y); if ((w.decor[idx] >= 1 && w.decor[idx] <= 3) || (w.terrain[idx] === T.GRASS && hash2(x, y, 509) > 0.92)) flowers.push([x + 0.5, y + 0.5]);
+      }
+    for (let i = 0; i < 6; i++) {
+      const f = flowers.length ? flowers[Math.floor(hash2(i, 7, w.seed + 511) * flowers.length)] : [st.x + (i - 2.5) * 1.8, st.y + ((i % 2) ? 2.4 : -2.2)];
+      this._butterflies.push({ hx: f[0], hy: f[1], ph: i * 1.15 + hash2(i, 8, 512) * 3, col: bfCols[i % bfCols.length], r: 0.9 + hash2(i, 9, 513) * 0.9 });
+    }
+    this._wildTrees = trees;
+  }
+  drawWildlife(g, dt, x0, y0, x1, y1) {
+    const s = this.sim, Z = this.cam.zoom; if (Z < 18) return;
+    const dl = s.daylight(), rain = s.weather.rain;
+    if (dl < 0.2 || rain > 0.45 || s.snowing) return;
+    if (!this._birds) this.initWildlife();
+    const v = this.vision, tm = this.time, w = this.w, st = w.start || { x: w.W >> 1, y: w.H >> 1 };
+    const vis = (wx, wy) => !v || !v.enabled || v.at(wx, wy) > 0.22;
+    const step = Math.min(dt, 0.1);
+    // Birds: gliding across the clearing and perching on trees or grass
+    for (let i = 0; i < this._birds.length; i++) {
+      const b = this._birds[i];
+      if (step > 0) {
+        b.t += step;
+        if (b.state === 'fly') {
+          const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy);
+          if (d < 0.22) { b.x = b.tx; b.y = b.ty; b.z = 0.05; b.state = 'perch'; b.t = 0; b.dur = 3 + ((i * 1.37 + tm) % 4); }
+          else { const spd = 2.6 * step; b.x += dx / d * Math.min(d, spd); b.y += dy / d * Math.min(d, spd); b.z = Math.min(1.05, Math.max(0.15, Math.min(d * 0.45, 0.95) + Math.sin(tm * 3 + b.ph) * 0.06)); }
+        } else if (b.t >= b.dur) {
+          b.state = 'fly'; b.t = 0;
+          const trees = this._wildTrees;
+          if (trees && trees.length && ((i + Math.floor(tm)) & 1)) {
+            const pick = trees[Math.floor((Math.abs(Math.sin(tm * 1.3 + i * 2.1)) * 997) % trees.length)];
+            b.tx = pick[0]; b.ty = pick[1];
+          } else {
+            const a = (tm * 0.7 + i * 2.3) % 6.283, r = 2.5 + ((i * 3.1 + tm * 0.4) % 9);
+            b.tx = Math.max(2, Math.min(w.W - 2, st.x + Math.cos(a) * r)); b.ty = Math.max(2, Math.min(w.H - 2, st.y + Math.sin(a) * r));
+          }
+        }
+      }
+      if (b.x < x0 - 1 || b.x > x1 + 1 || b.y < y0 - 1 || b.y > y1 + 1 || !vis(b.x, b.y)) continue;
+      const [sx, sy] = this.toScreen(b.x, b.y), by = sy - b.z * Z, sz = Math.max(2.6, Z * 0.12);
+      const facing = (b.tx >= b.x) ? 1 : -1;
+      // soft ground shadow under flying bird
+      if (b.state === 'fly') {
+        g.fillStyle = 'rgba(14,22,10,0.28)'; g.beginPath(); g.ellipse(sx, sy + Z * 0.04, sz * 0.75, sz * 0.32, 0, 0, 7); g.fill();
+        const fl = Math.sin(tm * 15 + b.ph);
+        g.strokeStyle = b.col[0]; g.lineWidth = Math.max(1.3, sz * 0.32); g.lineCap = 'round';
+        g.beginPath(); g.moveTo(sx - sz * 1.25, by - fl * sz * 0.65); g.quadraticCurveTo(sx - sz * 0.35, by - sz * 0.35, sx, by);
+        g.quadraticCurveTo(sx + sz * 0.35, by - sz * 0.35, sx + sz * 1.25, by - fl * sz * 0.65); g.stroke();
+        g.fillStyle = b.col[1]; g.beginPath(); g.ellipse(sx, by + sz * 0.08, sz * 0.52, sz * 0.34, 0, 0, 7); g.fill();
+      } else {
+        const hop = Math.abs(Math.sin(tm * 4 + b.ph)) < 0.15 ? sz * 0.28 : 0;
+        g.fillStyle = 'rgba(14,22,10,0.32)'; g.beginPath(); g.ellipse(sx, sy + sz * 0.25, sz * 0.55, sz * 0.22, 0, 0, 7); g.fill();
+        g.fillStyle = b.col[0]; g.beginPath(); g.ellipse(sx, by - hop, sz * 0.58, sz * 0.38, -facing * 0.18, 0, 7); g.fill();
+        g.fillStyle = b.col[1]; g.beginPath(); g.arc(sx + facing * sz * 0.42, by - hop - sz * 0.24, sz * 0.3, 0, 7); g.fill();
+        g.fillStyle = '#e8c468'; g.beginPath(); g.moveTo(sx + facing * sz * 0.66, by - hop - sz * 0.26); g.lineTo(sx + facing * sz * 0.96, by - hop - sz * 0.18); g.lineTo(sx + facing * sz * 0.66, by - hop - sz * 0.12); g.fill();
+      }
+    }
+    // Butterflies over flowers in spring/summer daytime
+    if (dl > 0.35 && rain < 0.15 && (!LOOK || !LOOK.noFlowers)) {
+      for (const bf of this._butterflies) {
+        const bx = bf.hx + Math.sin(tm * 0.75 + bf.ph) * bf.r + Math.cos(tm * 1.4 + bf.ph * 2) * 0.3;
+        const by = bf.hy + Math.cos(tm * 0.58 + bf.ph * 1.3) * bf.r * 0.75;
+        if (bx < x0 - 1 || bx > x1 + 1 || by < y0 - 1 || by > y1 + 1 || !vis(bx, by)) continue;
+        const [sx, sy] = this.toScreen(bx, by), lift = (0.28 + Math.sin(tm * 3.5 + bf.ph) * 0.1) * Z;
+        const flap = 0.28 + Math.abs(Math.sin(tm * 11 + bf.ph)) * 0.72, r = Math.max(1.8, Z * 0.068);
+        g.fillStyle = 'rgba(20,28,12,0.22)'; g.beginPath(); g.ellipse(sx, sy + Z * 0.05, r * 0.7, r * 0.3, 0, 0, 7); g.fill();
+        g.fillStyle = bf.col;
+        g.beginPath(); g.ellipse(sx - r * 0.65 * flap, sy - lift, r * 0.78 * flap, r * 0.56, -0.35, 0, 7); g.fill();
+        g.beginPath(); g.ellipse(sx + r * 0.65 * flap, sy - lift, r * 0.78 * flap, r * 0.56, 0.35, 0, 7); g.fill();
+        g.fillStyle = 'rgba(34,26,18,0.85)'; g.fillRect(sx - 0.6, sy - lift - r * 0.4, 1.2, r * 0.85);
+      }
+    }
+  }
   drawFlies(g, dt, x0, y0, x1, y1) {
     const s = this.sim, dark = 1 - s.daylight(); if (dark < 0.6 || s.weather.rain > 0.2) { this.flies.length = 0; return; }
     const w = this.w; if (this.flies.length < 16 && Math.random() < 0.3) { const x = x0 + Math.random() * (x1 - x0), y = y0 + Math.random() * (y1 - y0); const i = w.idx(Math.min(w.W - 1, x | 0), Math.min(w.H - 1, y | 0)); if ((w.sd[i] < 6 || w.shade[i] > 0.3) && this.vision.at(x, y) > 0.3) this.flies.push({ x, y, ph: Math.random() * 6, life: 0 }); }
@@ -1150,7 +1392,7 @@ export class Renderer {
       const [sx, sy] = this.toScreen(x, y);
       if (th && th.kind === K.BP) { g.fillStyle = 'rgba(246,232,196,0.10)'; g.strokeStyle = 'rgba(246,226,176,0.62)'; g.lineWidth = Math.max(1.2, Z * 0.03); g.setLineDash([Z * 0.14, Z * 0.1]); g.fillRect(sx + 2, sy + 2, Z - 4, Z - 4); g.strokeRect(sx + 2, sy + 2, Z - 4, Z - 4); g.setLineDash([]);
         const pr = th.have / th.need; g.fillStyle = 'rgba(201,157,99,0.95)'; g.fillRect(sx + 3, sy + Z - 6, (Z - 6) * pr, 3); if (th.progress > 0) { g.fillStyle = 'rgba(190,235,255,0.95)'; g.fillRect(sx + 3, sy + 3, (Z - 6) * th.progress / th.work, 3); } }
-      if (d) { const col = d === 1 ? '#E0A646' : d === 2 ? '#c9c4ff' : '#ff8ab8'; g.strokeStyle = col; g.lineWidth = Math.max(1.5, Z * 0.05); g.globalAlpha = 0.9;
+      if (d) { const col = d === 1 ? '#E0A646' : d === 2 ? '#c9c4ff' : d === 4 ? '#78d2e8' : '#ff8ab8'; g.strokeStyle = col; g.lineWidth = Math.max(1.5, Z * 0.05); g.globalAlpha = 0.9;
         if (d === 2) { g.strokeRect(sx + 3, sy + 3, Z - 6, Z - 6); g.beginPath(); g.moveTo(sx + 3, sy + Z - 3); g.lineTo(sx + Z - 3, sy + 3); g.stroke(); }
         else { g.fillStyle = 'rgba(30,36,32,0.7)'; g.beginPath(); g.arc(sx + Z * 0.78, sy + Z * 0.08, Z * 0.13, 0, 7); g.fill(); g.beginPath(); g.arc(sx + Z * 0.78, sy + Z * 0.08, Z * 0.13, 0, 7); g.stroke(); g.fillStyle = col; g.beginPath(); g.arc(sx + Z * 0.78, sy + Z * 0.08, Z * 0.05, 0, 7); g.fill(); }
         g.globalAlpha = 1; }

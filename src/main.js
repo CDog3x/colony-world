@@ -155,7 +155,7 @@ if (audioBtn) audioBtn.onclick = ev => { ev.stopPropagation(); audio.unlock(); a
 document.addEventListener('pointerdown', ev => {
   if (ev.target.closest('#hud button, #toolbar button, #panel button, #trade button, #work button, #lost-screen button, #menu button, #letters button')) audio.ui('tap');
 }, true);
-const HINTS = { select: 'Tap a colonist, then tap the map to send them. Drag to pan, pinch to zoom.', chop: 'Drag over trees to mark them for chopping.', forage: 'Drag over berry bushes to forage them.', mine: 'Drag over granite to mine it.', grow: 'Drag to lay out a potato field.', stock: 'Drag to make a stockpile.', wall: 'Drag a rectangle: wooden walls go on its outline.', hunt: 'Tap a deer to mark its herd for hunting. Tap it again to call the hunt off.', shelter: 'Tap to place a 6×5 hut with a door and three bedrolls.', bed: 'Tap to place a bedroll.', butcher: 'Tap to place a butcher spot (2 tiles, 15 wood). Hunters\' carcasses are cut into raw meat there.', hearth: 'Tap to place a stone hearth (2 tiles, 20 wood + 20 granite). It cooks faster than a campfire, but only under a roof.', cancel: 'Drag to clear orders, zones and blueprints.', grave: 'Drag to mark a Graveyard. Colonists bury the dead here.' };
+const HINTS = { select: 'Tap a colonist, then tap the map to send them. Drag to pan, pinch to zoom.', chop: 'Drag over trees to mark them for chopping.', forage: 'Drag over berry bushes to forage them.', mine: 'Drag over granite to mine it.', grow: 'Drag to lay out a potato field.', stock: 'Drag to make a stockpile.', wall: 'Drag a rectangle: wooden walls go on its outline.', hunt: 'Tap a deer to mark its herd for hunting. Tap it again to call the hunt off.', fish: 'Drag over shallow river water or riverbank tiles to fish there.', shelter: 'Tap to place a 6×5 hut with a door and three bedrolls.', bed: 'Tap to place a bedroll.', butcher: 'Tap to place a butcher spot (2 tiles, 15 wood). Hunters\' carcasses are cut into raw meat there.', hearth: 'Tap to place a stone hearth (2 tiles, 20 wood + 20 granite). It cooks faster than a campfire, but only under a roof.', table: 'Tap to place a wooden table with stools (2 tiles, 8 wood). Colonists enjoy eating at a table.', chest: 'Tap to place a storage chest (6 wood). Keeps stored food fresher.', cancel: 'Drag to clear orders, zones and blueprints.', grave: 'Drag to mark a Graveyard. Colonists bury the dead here.' };
 document.querySelectorAll('#toolbar button:not([data-tool=colony]):not([data-tool=work])').forEach(b => b.onclick = () => { R.tool = b.dataset.tool; document.querySelectorAll('#toolbar button').forEach(x => x.classList.toggle('on', x === b)); hint(HINTS[R.tool]); });
 let hintT; function hint(t) { const h = $('hint'); h.textContent = t; h.classList.add('show'); clearTimeout(hintT); hintT = setTimeout(() => h.classList.remove('show'), 2600); }
 
@@ -344,7 +344,7 @@ function updateHUD() {
   } else if (R.selTile) {
     const { x, y } = R.selTile, w = sim.world, i = w.idx(x, y), th = w.thing(x, y), it = w.item(x, y);
     let s = `<h3>${TERRAIN_INFO[w.terrain[i]].name}</h3><div class="sub">${x}, ${y} · ${sim.tempAt(x, y).toFixed(0)}°C${w.roof[i] ? ' · roofed' : ''}${w.zone[i] === 1 ? ' · stockpile' : w.zone[i] === 2 ? ' · potato field' : w.zone[i] === 3 ? ' · graveyard' : ''}</div>`;
-    if (th) s += `<div>${th.kind === K.TREE ? ['Oak', 'Pine', 'Birch'][th.variant] + ' tree · ' + (th.growth * 100 | 0) + '% grown' : th.kind === K.BUSH ? 'Berry bush · berries ' + (th.berries * 100 | 0) + '%' : th.kind === K.CROP ? 'Potato plant · ' + (th.growth * 100 | 0) + '% grown' + (th.health < 1 ? ' · health ' + (th.health * 100 | 0) + '%' : '') : th.kind === K.BP ? 'Blueprint: ' + BUILD[th.build].name + ' · wood ' + th.have + '/' + th.need + (th.needS ? ' · granite ' + th.haveS + '/' + th.needS : '') : th.kind === K.BUTCHER ? 'Butcher spot' : th.kind === K.HEARTH ? 'Stone hearth' + (w.roof[w.idx(th.x, th.y)] ? ' · cooks ×1.3' : ' · needs a roof to cook') : th.kind === K.FIRE ? 'Campfire' + (th.cook ? ' · cook spot' : '') : th.kind === K.GRAVE ? 'Grave of ' + (th.name || 'the dead') : (th.kind === K.BED ? (th.fur ? 'Fur-lined bedroll · rest ×1.25' : 'Bedroll') : ['', '', '', 'Boulder', 'Wood wall', 'Door', 'Bedroll', 'Campfire'][th.kind])}</div>`;
+    if (th) s += `<div>${th.kind === K.TREE ? ['Oak', 'Pine', 'Birch'][th.variant] + ' tree · ' + (th.growth * 100 | 0) + '% grown' : th.kind === K.BUSH ? 'Berry bush · berries ' + (th.berries * 100 | 0) + '%' : th.kind === K.CROP ? 'Potato plant · ' + (th.growth * 100 | 0) + '% grown' + (th.health < 1 ? ' · health ' + (th.health * 100 | 0) + '%' : '') : th.kind === K.BP ? 'Blueprint: ' + BUILD[th.build].name + ' · wood ' + th.have + '/' + th.need + (th.needS ? ' · granite ' + th.haveS + '/' + th.needS : '') : th.kind === K.BUTCHER ? 'Butcher spot' : th.kind === K.HEARTH ? 'Stone hearth' + (w.roof[w.idx(th.x, th.y)] ? ' · cooks ×1.3' : ' · needs a roof to cook') : th.kind === K.FIRE ? 'Campfire' + (th.cook ? ' · cook spot' : '') : th.kind === K.TABLE ? 'Table & stools · +3 mood when eating' : th.kind === K.CHEST ? 'Storage chest · slows spoilage' : th.kind === K.GRAVE ? 'Grave of ' + (th.name || 'the dead') : (th.kind === K.BED ? (th.fur ? 'Fur-lined bedroll · rest ×1.25' : 'Bedroll') : ['', '', '', 'Boulder', 'Wood wall', 'Door', 'Bedroll', 'Campfire'][th.kind])}</div>`;
     if (it) s += `<div>${it.count} × ${ITEM_INFO[it.type].name}${it.fresh != null ? ` · ${it.fresh < 0.25 ? 'going off' : 'fresh'} ${Math.round(it.fresh * 100)}%` : ''}</div>`;
     const body = (sim.corpses || []).find(c => !c.buried && !c.carried && c.x === x && c.y === y); if (body) s += `<div>${body.name}'s body</div>`;
     const pit = (sim.graves || []).find(g => g.x === x && g.y === y && (g.dug || 0) < 1 && g.dug > 0); if (pit) s += `<div>Open grave · ${Math.round((pit.dug || 0) * 100)}% dug</div>`;
@@ -376,7 +376,7 @@ function updateHUD() {
 // ---------------- input ----------------
 const ptrs = new Map(); let gesture = null;
 const tileAt = (sx, sy) => { const [wx, wy] = R.toWorld(sx, sy); return [Math.floor(wx), Math.floor(wy)]; };
-const isRectTool = (t) => ['chop', 'forage', 'mine', 'grow', 'stock', 'wall', 'grave', 'cancel'].includes(t);
+const isRectTool = (t) => ['chop', 'forage', 'fish', 'mine', 'grow', 'stock', 'wall', 'grave', 'cancel'].includes(t);
 const lerpV = (a, b, t) => a + (b - a) * t;
 cv.addEventListener('pointerdown', e => {
   R.vel.x = R.vel.y = 0;
@@ -433,6 +433,8 @@ function tap(sx, sy) {
   if (R.tool === 'bed') { sim.placeBlueprint('bed', x, y); return; }
   if (R.tool === 'butcher') { hint(sim.placeBlueprint('butcher', x, y) ? 'Butcher spot blueprint placed.' : 'No room for a butcher spot there (2 clear tiles).'); return; }
   if (R.tool === 'hearth') { hint(sim.placeBlueprint('hearth', x, y) ? (w.roof[w.idx(x, y)] ? 'Hearth blueprint placed.' : 'Hearth blueprint placed. It needs a roof over it to cook.') : 'No room for a hearth there (2 clear tiles).'); return; }
+  if (R.tool === 'table') { hint(sim.placeBlueprint('table', x, y) ? 'Table & stools blueprint placed.' : 'No room for a table there (2 clear tiles).'); return; }
+  if (R.tool === 'chest') { hint(sim.placeBlueprint('chest', x, y) ? 'Storage chest blueprint placed.' : 'No room for a chest there.'); return; }
   applyRect({ x0: x, y0: y, x1: x, y1: y });
 }
 // v0.13 visitors: tap a visible trader to open the trade sheet
@@ -482,7 +484,7 @@ window.__openTrade = openTrade;
 const WORK_META = [
   ['build', '🧱', 'Build'], ['grow', '🌱', 'Grow'], ['chop', '🪓', 'Chop'],
   ['forage', '🫐', 'Forage'], ['mine', '⛏', 'Mine'], ['hunt', '🏹', 'Hunt'],
-  ['haul', '📦', 'Haul'], ['butcher', '🔪', 'Butcher'], ['cook', '♨', 'Cook'],
+  ['haul', '📦', 'Haul'], ['butcher', '🔪', 'Butcher'], ['cook', '♨', 'Cook'], ['fish', '🎣', 'Fish'],
 ];
 const workEl = $('work'), workTabs = $('work-tabs'), workList = $('work-list');
 let workPawnId = null;
@@ -548,6 +550,7 @@ function applyRect(r) {
     switch (R.tool) {
       case 'chop': if (th && th.kind === K.TREE) { w.desig[i] = 1; n++; } break;
       case 'forage': if (th && th.kind === K.BUSH) { w.desig[i] = 3; n++; } break;
+      case 'fish': { const nearW = [[1,0],[-1,0],[0,1],[0,-1]].some(([ox,oy]) => w.inb(x+ox,y+oy) && (w.terrain[w.idx(x+ox,y+oy)] === T.SHALLOW || w.terrain[w.idx(x+ox,y+oy)] === T.DEEP)); const nearB = [[1,0],[-1,0],[0,1],[0,-1]].some(([ox,oy]) => w.inb(x+ox,y+oy) && w.walkable(x+ox,y+oy) && w.terrain[w.idx(x+ox,y+oy)] > T.SHALLOW); if ((t === T.SHALLOW && nearB) || (t > T.SHALLOW && w.walkable(x, y) && nearW)) { w.desig[i] = 4; n++; } } break;
       case 'mine': if (t === T.ROCK) { w.desig[i] = 2; n++; } break;
       case 'grow': if (TERRAIN_INFO[t].fertile >= 0.5 && w.walkable(x, y) && (!th || th.kind === K.CROP) && w.zone[i] !== 2) { w.zone[i] = 2; w.markDirty(x, y); n++; } break;
       case 'stock': if (w.walkable(x, y) && t > T.SHALLOW) { w.zone[i] = 1; n++; } break;

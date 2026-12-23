@@ -10,6 +10,7 @@ export const SKILLS = {
   plants:    { label: 'Plants',      icon: '🌿', desc: 'Sow / harvest speed, crop and berry yield' },
   haul:      { label: 'Hauling',     icon: '📦', desc: 'Carry capacity and walk speed while carrying' },
   awareness: { label: 'Awareness',   icon: '👁', desc: 'Sight and hearing range' },
+  cook:      { label: 'Cooking',     icon: '🍳', desc: 'Cook speed and meal quality' },
 };
 export const SKILL_KEYS = Object.keys(SKILLS);
 export const MAX_LEVEL = 10;
@@ -17,8 +18,8 @@ export const xpTotal = L => 300 * L * L + 200 * L;               // cumulative X
 export const xpNeed = L => xpTotal(L + 1) - xpTotal(L);           // XP from L to L+1
 export const speedOf = L => 0.75 + 0.05 * L, yieldOf = L => 0.85 + 0.03 * L, carryOf = L => Math.round(40 + 2 * L);
 export const carrySpeedOf = L => 0.88 + 0.024 * L, rangeOf = L => 0.85 + 0.03 * L;
-export const TOOL_SKILL = { chop: 'wood', mine: 'mine', hammer: 'build', hoe: 'plants', pick: 'plants' };
-export const XP = { work: 1, plantsWork: 1.5, harvest: 10, haulStep: 0.5, awarePerTick: 0.05, watch: 15, firstFoxToday: 40 }; // spec §2
+export const TOOL_SKILL = { chop: 'wood', mine: 'mine', hammer: 'build', hoe: 'plants', pick: 'plants', cook: 'cook' };
+export const XP = { work: 1, plantsWork: 1.5, harvest: 10, haulStep: 0.5, awarePerTick: 0.05, watch: 15, firstFoxToday: 40, cookMeal: 35 }; // spec §2
 
 // ---- races: numbers from sim/skills-races.md §5a (one strength + one tradeoff per race, Colony Systems); names, palettes and bodies from art/races.md (World Art).
 // One change agreed with World Art: Fernkin footsteps are normal (step 1, was 0.5); quiet feet live in the Quiet trait,
@@ -92,7 +93,7 @@ export function derive(p) {
   const R = RACES[p.race] || RACES.human, T = (p.traits || []).map(k => TRAITS[k]).filter(Boolean), L = k => (p.sk[k] ? p.sk[k].lvl : 0);
   const prod = f => T.reduce((a, t) => a * (t[f] || 1), 1);
   const spd = k => cl(speedOf(L(k)) * (R.mul[k] || 1), 0.5, 2), yl = k => cl(yieldOf(L(k)) * (R.yield[k] || 1), 0.5, 1.6);
-  p.skills = { build: spd('build'), mine: spd('mine'), chop: spd('wood'), grow: spd('plants'), woodYield: yl('wood'), plantYield: yl('plants') };
+  p.skills = { build: spd('build'), mine: spd('mine'), chop: spd('wood'), grow: spd('plants'), cook: spd('cook'), woodYield: yl('wood'), plantYield: yl('plants') };
   p.carryMax = Math.round(carryOf(L('haul')) + R.carry + T.reduce((a, t) => a + (t.carry || 0), 0));
   p.carrySpeed = carrySpeedOf(L('haul'));
   p.sight = cl(rangeOf(L('awareness')) * R.vis * prod('vis'), 0.7, 1.5); p.nightVis = R.nightVis; p.treeAtt = R.treeAtt;

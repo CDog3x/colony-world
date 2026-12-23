@@ -178,3 +178,70 @@ export function bedroll(g, sx, sy, Z, opts = {}) {
   }
   g.restore();
 }
+
+// ---- v0.18 #6: Wooden table with stools (2x1) & banded wooden storage chest (1x1) ----
+export function drawTable(g, sx, sy, Z) {
+  const OL = 'rgba(26,18,10,0.9)', lw = Math.max(1.2, Z * 0.032);
+  // Two flanking round wooden stools (tucked just below/beside the 2-tile table)
+  const stool = (cx, cy) => {
+    const r = Z * 0.21;
+    g.fillStyle = 'rgba(14,20,10,0.36)'; g.beginPath(); g.ellipse(cx + Z * 0.03, cy + Z * 0.08, r * 1.05, r * 0.72, 0, 0, 7); g.fill();
+    g.fillStyle = '#5e3c1e'; g.fillRect(cx - r * 0.55, cy + r * 0.1, r * 0.26, r * 0.65); g.fillRect(cx + r * 0.29, cy + r * 0.1, r * 0.26, r * 0.65);
+    g.fillStyle = '#b48248'; g.beginPath(); g.ellipse(cx, cy, r, r * 0.72, 0, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,232,184,0.28)'; g.beginPath(); g.ellipse(cx - r * 0.18, cy - r * 0.18, r * 0.45, r * 0.26, 0, 0, 7); g.fill();
+    g.strokeStyle = OL; g.lineWidth = lw; g.beginPath(); g.ellipse(cx, cy, r, r * 0.72, 0, 0, 7); g.stroke();
+  };
+  stool(sx + Z * 0.52, sy + Z * 0.84);
+  stool(sx + Z * 1.48, sy + Z * 0.84);
+  // Table drop shadow
+  const tx = sx + Z * 0.14, ty = sy + Z * 0.14, tw = Z * 1.72, th = Z * 0.58;
+  g.fillStyle = 'rgba(14,20,10,0.38)'; g.beginPath(); g.roundRect(tx + Z * 0.05, ty + Z * 0.12, tw, th + Z * 0.1, Z * 0.06); g.fill();
+  // Table legs
+  g.fillStyle = '#5a391c';
+  g.fillRect(tx + Z * 0.08, ty + th - Z * 0.04, Z * 0.1, Z * 0.22);
+  g.fillRect(tx + tw - Z * 0.18, ty + th - Z * 0.04, Z * 0.1, Z * 0.22);
+  // Table edge / apron
+  g.fillStyle = '#754c28'; g.beginPath(); g.roundRect(tx, ty + Z * 0.06, tw, th, Z * 0.06); g.fill();
+  // Plank tabletop
+  const gr = g.createLinearGradient(0, ty, 0, ty + th);
+  gr.addColorStop(0, '#c89658'); gr.addColorStop(0.5, '#b48046'); gr.addColorStop(1, '#926232');
+  g.fillStyle = gr; g.beginPath(); g.roundRect(tx, ty, tw, th - Z * 0.04, Z * 0.06); g.fill();
+  // Horizontal plank seams + woodgrain ticks
+  g.strokeStyle = 'rgba(56,34,14,0.5)'; g.lineWidth = Math.max(1, Z * 0.02);
+  g.beginPath();
+  g.moveTo(tx + Z * 0.04, ty + th * 0.34); g.lineTo(tx + tw - Z * 0.04, ty + th * 0.34);
+  g.moveTo(tx + Z * 0.04, ty + th * 0.66); g.lineTo(tx + tw - Z * 0.04, ty + th * 0.66);
+  g.stroke();
+  // Lit top bevel
+  g.fillStyle = 'rgba(255,236,192,0.32)'; g.fillRect(tx + Z * 0.06, ty + Z * 0.02, tw - Z * 0.12, Math.max(1.2, Z * 0.045));
+  g.strokeStyle = OL; g.lineWidth = lw; g.beginPath(); g.roundRect(tx, ty, tw, th, Z * 0.06); g.stroke();
+}
+
+export function drawChest(g, sx, sy, Z, hasItem) {
+  const OL = 'rgba(26,18,10,0.9)', lw = Math.max(1.2, Z * 0.032);
+  const cx = sx + Z * 0.14, cy = sy + Z * 0.2, cw = Z * 0.72, ch = Z * 0.62;
+  // Soft ground shadow
+  g.fillStyle = 'rgba(14,20,10,0.4)'; g.beginPath(); g.roundRect(cx + Z * 0.04, cy + Z * 0.08, cw, ch, Z * 0.07); g.fill();
+  // Chest lower body
+  g.fillStyle = '#7e522b'; g.beginPath(); g.roundRect(cx, cy + ch * 0.34, cw, ch * 0.66, Z * 0.06); g.fill();
+  // Beveled arched lid
+  const gr = g.createLinearGradient(0, cy, 0, cy + ch * 0.5);
+  gr.addColorStop(0, '#c69254'); gr.addColorStop(0.55, '#a6743c'); gr.addColorStop(1, '#84562a');
+  g.fillStyle = gr; g.beginPath(); g.roundRect(cx, cy, cw, ch * 0.46, Z * 0.07); g.fill();
+  // Lid seam
+  g.strokeStyle = '#382210'; g.lineWidth = Math.max(1.2, Z * 0.03);
+  g.beginPath(); g.moveTo(cx, cy + ch * 0.44); g.lineTo(cx + cw, cy + ch * 0.44); g.stroke();
+  // Iron vertical straps
+  g.fillStyle = '#3c3e42';
+  const sw = Math.max(2, cw * 0.11);
+  g.fillRect(cx + cw * 0.14, cy + 1, sw, ch - 2);
+  g.fillRect(cx + cw * 0.86 - sw, cy + 1, sw, ch - 2);
+  // Brass clasp & lockplate (subtle warm glint if holding items)
+  g.fillStyle = hasItem ? '#f6d67a' : '#d6b05c';
+  g.fillRect(cx + cw * 0.5 - cw * 0.09, cy + ch * 0.34, cw * 0.18, ch * 0.22);
+  g.strokeStyle = OL; g.lineWidth = Math.max(1, lw * 0.7);
+  g.strokeRect(cx + cw * 0.5 - cw * 0.09, cy + ch * 0.34, cw * 0.18, ch * 0.22);
+  // Lit rim highlight + crisp outline
+  g.fillStyle = 'rgba(255,234,188,0.34)'; g.fillRect(cx + Z * 0.05, cy + Z * 0.02, cw - Z * 0.1, Math.max(1.2, Z * 0.04));
+  g.strokeStyle = OL; g.lineWidth = lw; g.beginPath(); g.roundRect(cx, cy, cw, ch, Z * 0.07); g.stroke();
+}
