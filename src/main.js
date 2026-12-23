@@ -153,10 +153,10 @@ if (rallyBtn) rallyBtn.onclick = ev => { ev.stopPropagation(); if (sim.rallyNow(
 const audioBtn = document.getElementById('audio-btn');
 if (audioBtn) audioBtn.onclick = ev => { ev.stopPropagation(); audio.unlock(); audio.setMute(!audio.mute); updateHUD(); };
 document.addEventListener('pointerdown', ev => {
-  if (ev.target.closest('#hud button, #toolbar button, #panel button, #trade button, #lost-screen button, #menu button, #letters button')) audio.ui('tap');
+  if (ev.target.closest('#hud button, #toolbar button, #panel button, #trade button, #work button, #lost-screen button, #menu button, #letters button')) audio.ui('tap');
 }, true);
 const HINTS = { select: 'Tap a colonist, then tap the map to send them. Drag to pan, pinch to zoom.', chop: 'Drag over trees to mark them for chopping.', forage: 'Drag over berry bushes to forage them.', mine: 'Drag over granite to mine it.', grow: 'Drag to lay out a potato field.', stock: 'Drag to make a stockpile.', wall: 'Drag a rectangle: wooden walls go on its outline.', hunt: 'Tap a deer to mark its herd for hunting. Tap it again to call the hunt off.', shelter: 'Tap to place a 6×5 hut with a door and three bedrolls.', bed: 'Tap to place a bedroll.', butcher: 'Tap to place a butcher spot (2 tiles, 15 wood). Hunters\' carcasses are cut into raw meat there.', hearth: 'Tap to place a stone hearth (2 tiles, 20 wood + 20 granite). It cooks faster than a campfire, but only under a roof.', cancel: 'Drag to clear orders, zones and blueprints.', grave: 'Drag to mark a Graveyard. Colonists bury the dead here.' };
-document.querySelectorAll('#toolbar button:not([data-tool=colony])').forEach(b => b.onclick = () => { R.tool = b.dataset.tool; document.querySelectorAll('#toolbar button').forEach(x => x.classList.toggle('on', x === b)); hint(HINTS[R.tool]); });
+document.querySelectorAll('#toolbar button:not([data-tool=colony]):not([data-tool=work])').forEach(b => b.onclick = () => { R.tool = b.dataset.tool; document.querySelectorAll('#toolbar button').forEach(x => x.classList.toggle('on', x === b)); hint(HINTS[R.tool]); });
 let hintT; function hint(t) { const h = $('hint'); h.textContent = t; h.classList.add('show'); clearTimeout(hintT); hintT = setTimeout(() => h.classList.remove('show'), 2600); }
 
 function makePawnCard(p, portrait) {
@@ -335,18 +335,23 @@ function updateHUD() {
     const sk = SKILL_KEYS.map(k => { const s = p.sk[k], pr = s.lvl >= MAX_LEVEL ? 1 : s.xp / xpNeed(s.lvl); return `<div class="skr"><span class="ic">${SKILLS[k].icon}</span><span class="nm">${SKILLS[k].label}</span><b>${s.lvl}</b><div class="lv"><i style="width:${s.lvl * 10}%"></i></div><div class="xp" title="XP to next level"><i style="width:${(pr * 100).toFixed(0)}%"></i></div></div>`; }).join('');
     const tr = (p.traits || []).map(t => `<span class="tchip" title="${TRAITS[t].desc}">${TRAITS[t].name}</span>`).join('');
     const rescueBtn = p.downed ? `<button type="button" id="panel-rescue" class="mn-btn" style="margin-top:8px;width:100%">Rescue now</button>` : '';
+    const workBtn = `<button type="button" id="panel-work" class="mn-btn" style="margin-top:8px;width:100%">Work priorities</button>`;
     panel.innerHTML = `<button class="px" aria-label="Close">✕</button><h3>${p.name}</h3><div class="chips"><span class="rchip" title="${RACES[p.race].short}">${RACES[p.race].name}</span>${tr}</div><div class="sub">${p.downed ? clockJobText(p) : p.jobName}${p.carry ? (p.carry.type === 'corpse' ? ' · carrying a body' : p.carry.type === 'person' ? ' · carrying someone' : (ITEM_INFO[p.carry.type] ? ' · carrying ' + p.carry.count + ' ' + ITEM_INFO[p.carry.type].name.toLowerCase() : '')) : ''} · feels ${sim.tempAt(p.tx, p.ty).toFixed(0)}°C${p.health < 1 ? ' · health ' + Math.round(p.health * 100) + '%' : ''}</div>` +
-      `<div class="skills">${sk}</div><div class="needs2">` + nb('Mood', p.mood, moodCol(p.mood)) + nb('Food', p.food, '#d9a85a') + nb('Rest', p.rest, '#7fa8d9') + nb('Fun', p.joy, '#c89be0') + `</div><div class="thoughts">${th}</div>` + rescueBtn;
+      `<div class="skills">${sk}</div><div class="needs2">` + nb('Mood', p.mood, moodCol(p.mood)) + nb('Food', p.food, '#d9a85a') + nb('Rest', p.rest, '#7fa8d9') + nb('Fun', p.joy, '#c89be0') + `</div><div class="thoughts">${th}</div>` + workBtn + rescueBtn;
     panel.classList.remove('hidden');
+    const wb = panel.querySelector('#panel-work'); if (wb) wb.onclick = ev => { ev.stopPropagation(); openWork(p); };
     const rb = panel.querySelector('#panel-rescue'); if (rb) rb.onclick = ev => { ev.stopPropagation(); if (sim.rescueNow(p)) hint('Someone is on the way.'); else hint('No one can go right now.'); updateHUD(); };
   } else if (R.selTile) {
     const { x, y } = R.selTile, w = sim.world, i = w.idx(x, y), th = w.thing(x, y), it = w.item(x, y);
     let s = `<h3>${TERRAIN_INFO[w.terrain[i]].name}</h3><div class="sub">${x}, ${y} · ${sim.tempAt(x, y).toFixed(0)}°C${w.roof[i] ? ' · roofed' : ''}${w.zone[i] === 1 ? ' · stockpile' : w.zone[i] === 2 ? ' · potato field' : w.zone[i] === 3 ? ' · graveyard' : ''}</div>`;
-    if (th) s += `<div>${th.kind === K.TREE ? ['Oak', 'Pine', 'Birch'][th.variant] + ' tree · ' + (th.growth * 100 | 0) + '% grown' : th.kind === K.BUSH ? 'Berry bush · berries ' + (th.berries * 100 | 0) + '%' : th.kind === K.CROP ? 'Potato plant · ' + (th.growth * 100 | 0) + '% grown' + (th.health < 1 ? ' · health ' + (th.health * 100 | 0) + '%' : '') : th.kind === K.BP ? 'Blueprint: ' + BUILD[th.build].name + ' · wood ' + th.have + '/' + th.need + (th.needS ? ' · granite ' + th.haveS + '/' + th.needS : '') : th.kind === K.BUTCHER ? 'Butcher spot' : th.kind === K.HEARTH ? 'Stone hearth' + (w.roof[w.idx(th.x, th.y)] ? ' · cooks ×1.3' : ' · needs a roof to cook') : th.kind === K.FIRE ? 'Campfire' + (th.cook ? ' · cook spot' : '') : th.kind === K.GRAVE ? 'Grave of ' + (th.name || 'the dead') : ['', '', '', 'Boulder', 'Wood wall', 'Door', 'Bedroll', 'Campfire'][th.kind]}</div>`;
+    if (th) s += `<div>${th.kind === K.TREE ? ['Oak', 'Pine', 'Birch'][th.variant] + ' tree · ' + (th.growth * 100 | 0) + '% grown' : th.kind === K.BUSH ? 'Berry bush · berries ' + (th.berries * 100 | 0) + '%' : th.kind === K.CROP ? 'Potato plant · ' + (th.growth * 100 | 0) + '% grown' + (th.health < 1 ? ' · health ' + (th.health * 100 | 0) + '%' : '') : th.kind === K.BP ? 'Blueprint: ' + BUILD[th.build].name + ' · wood ' + th.have + '/' + th.need + (th.needS ? ' · granite ' + th.haveS + '/' + th.needS : '') : th.kind === K.BUTCHER ? 'Butcher spot' : th.kind === K.HEARTH ? 'Stone hearth' + (w.roof[w.idx(th.x, th.y)] ? ' · cooks ×1.3' : ' · needs a roof to cook') : th.kind === K.FIRE ? 'Campfire' + (th.cook ? ' · cook spot' : '') : th.kind === K.GRAVE ? 'Grave of ' + (th.name || 'the dead') : (th.kind === K.BED ? (th.fur ? 'Fur-lined bedroll · rest ×1.25' : 'Bedroll') : ['', '', '', 'Boulder', 'Wood wall', 'Door', 'Bedroll', 'Campfire'][th.kind])}</div>`;
     if (it) s += `<div>${it.count} × ${ITEM_INFO[it.type].name}${it.fresh != null ? ` · ${it.fresh < 0.25 ? 'going off' : 'fresh'} ${Math.round(it.fresh * 100)}%` : ''}</div>`;
     const body = (sim.corpses || []).find(c => !c.buried && !c.carried && c.x === x && c.y === y); if (body) s += `<div>${body.name}'s body</div>`;
     const pit = (sim.graves || []).find(g => g.x === x && g.y === y && (g.dug || 0) < 1 && g.dug > 0); if (pit) s += `<div>Open grave · ${Math.round((pit.dug || 0) * 100)}% dug</div>`;
+    const hasHide = th && th.kind === K.BED && !th.fur && sim.world.items.some(q => q.alive && q.type === 'hide' && q.count > 0);
+    if (hasHide) s += `<button type="button" id="panel-fur" class="mn-btn" style="margin-top:8px;width:100%">Line with deer hide (1)</button>`;
     panel.innerHTML = s; panel.classList.remove('hidden');
+    const fb = panel.querySelector('#panel-fur'); if (fb) fb.onclick = ev => { ev.stopPropagation(); if (sim.lineBedWithHide(th)) hint('Bedroll lined with deer hide.'); updateHUD(); };
   } else panel.classList.add('hidden');
   document.body.classList.toggle('panel-open', !panel.classList.contains('hidden'));
   const L = sim.letters || []; while (shownLetters < L.length) { const l = L[shownLetters++]; const d = document.createElement('div'); d.className = 'letter ' + l.tone + (l.choice ? ' choice' : ''); d.innerHTML = `<b>${l.title}</b>${l.body}`; if (!l.choice) d.onclick = () => d.remove(); else {
@@ -474,6 +479,58 @@ function renderTrade() {
 $('trade-x').onclick = closeTrade;
 $('trade-ok').onclick = () => { const r = sim.visitors.applyDeal(tradeOffer); if (!r.ok) { $('trade-msg').textContent = r.why; return; } tradeOffer = { buy: {}, sell: {} }; renderTrade(); hint('A trade is struck.'); audio.ui('trade'); };
 window.__openTrade = openTrade;
+const WORK_META = [
+  ['build', '🧱', 'Build'], ['grow', '🌱', 'Grow'], ['chop', '🪓', 'Chop'],
+  ['forage', '🫐', 'Forage'], ['mine', '⛏', 'Mine'], ['hunt', '🏹', 'Hunt'],
+  ['haul', '📦', 'Haul'], ['butcher', '🔪', 'Butcher'], ['cook', '♨', 'Cook'],
+];
+const workEl = $('work'), workTabs = $('work-tabs'), workList = $('work-list');
+let workPawnId = null;
+function closeWork() { if (workEl) workEl.classList.add('hidden'); }
+function renderWorkUI() {
+  if (!workEl || workEl.classList.contains('hidden')) return;
+  const pawns = sim.pawns.filter(p => !p.dead);
+  if (!pawns.length) { closeWork(); return; }
+  let p = pawns.find(q => q.id === workPawnId) || pawns[0];
+  workPawnId = p.id;
+  workTabs.innerHTML = pawns.map(q => `<button type="button" data-pid="${q.id}" class="${q.id === p.id ? 'on' : ''}">${q.name.split(' ')[0]}</button>`).join('');
+  workTabs.querySelectorAll('button').forEach(b => b.onclick = ev => { ev.stopPropagation(); workPawnId = +b.dataset.pid; renderWorkUI(); });
+  const order = p.work.filter(k => WORK_META.some(m => m[0] === k));
+  const off = WORK_META.map(m => m[0]).filter(k => !order.includes(k));
+  const metaOf = k => WORK_META.find(m => m[0] === k);
+  const rows = [...order.map((k, idx) => ({ k, on: true, idx })), ...off.map(k => ({ k, on: false, idx: -1 }))];
+  workList.innerHTML = rows.map(r => {
+    const [, ic, nm] = metaOf(r.k);
+    return `<div class="wk-row${r.on ? '' : ' off'}">` +
+      `<button type="button" class="wk-tog" data-k="${r.k}">${r.on ? (r.idx + 1) : 'Off'}</button>` +
+      `<span class="wk-lbl"><i>${ic}</i>${nm}</span>` +
+      `<button type="button" class="wk-mv" data-k="${r.k}" data-d="-1"${!r.on || r.idx === 0 ? ' disabled' : ''} aria-label="Move ${nm} up">▲</button>` +
+      `<button type="button" class="wk-mv" data-k="${r.k}" data-d="1"${!r.on || r.idx === order.length - 1 ? ' disabled' : ''} aria-label="Move ${nm} down">▼</button>` +
+      `</div>`;
+  }).join('');
+  workList.querySelectorAll('.wk-tog').forEach(b => b.onclick = ev => {
+    ev.stopPropagation(); const k = b.dataset.k;
+    const i = p.work.indexOf(k);
+    if (i >= 0) p.work.splice(i, 1); else p.work.push(k);
+    renderWorkUI();
+  });
+  workList.querySelectorAll('.wk-mv').forEach(b => b.onclick = ev => {
+    ev.stopPropagation(); const k = b.dataset.k, d = +b.dataset.d, i = p.work.indexOf(k);
+    if (i < 0) return; const j = i + d; if (j < 0 || j >= p.work.length) return;
+    [p.work[i], p.work[j]] = [p.work[j], p.work[i]];
+    renderWorkUI();
+  });
+}
+function openWork(p) {
+  if (!workEl) return;
+  closeTrade();
+  workPawnId = p ? p.id : (R.selected && !R.selected.kind ? R.selected.id : (sim.pawns[0] && sim.pawns[0].id));
+  workEl.classList.remove('hidden');
+  renderWorkUI();
+}
+if ($('work-x')) $('work-x').onclick = closeWork;
+if ($('work-btn')) $('work-btn').onclick = () => openWork();
+window.__openWork = openWork;
 
 
 // v0.10: the animal under a tap (visible ones only; generous radius, they move)

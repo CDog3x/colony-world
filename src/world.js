@@ -18,7 +18,7 @@ export const TERRAIN_INFO = [
 
 // Thing kinds: blocking/standing objects, one per tile.
 export const K = { TREE: 1, BUSH: 2, BOULDER: 3, WALL: 4, DOOR: 5, BED: 6, FIRE: 7, CROP: 8, BP: 9, HEARTH: 10, BUTCHER: 11, GRAVE: 13 };
-export const ITEM = { WOOD: 'wood', STONE: 'stone', BERRY: 'berries', POTATO: 'potatoes', MEAL: 'meals', MEAT: 'meat', CARCASS: 'carcass', SIMPLE: 'meal_simple', STEW: 'stew', POULTICE: 'poultice', CLOAK: 'cloak' };
+export const ITEM = { WOOD: 'wood', STONE: 'stone', BERRY: 'berries', POTATO: 'potatoes', MEAL: 'meals', MEAT: 'meat', CARCASS: 'carcass', SIMPLE: 'meal_simple', STEW: 'stew', POULTICE: 'poultice', CLOAK: 'cloak', HIDE: 'hide' };
 export const ITEM_INFO = {
   wood: { name: 'Wood', food: 0, color: '#a0703f', value: 1 },
   stone: { name: 'Granite chunk', food: 0, color: '#8a8a88', value: 1.5 },
@@ -33,6 +33,7 @@ export const ITEM_INFO = {
   stew: { name: 'Hearty stew', food: 0.75, raw: false, cooked: true, spoil: 3, color: '#8A4A2C', value: 9 },
   poultice: { name: 'Poultice', food: 0, color: '#C4B48A', value: 15 },
   cloak: { name: 'Warm cloak', food: 0, color: '#6A4A2A', value: 40 },
+  hide: { name: 'Deer hide', food: 0, color: '#9C7046', value: 12 },
 };
 export const FOOD_DAY = 0.87; // 1 colonist-day of food (sim/visitors.md §3)
 export const BUILDING_KINDS = new Set([K.BED, K.FIRE, K.HEARTH, K.BUTCHER, K.DOOR]);

@@ -160,14 +160,131 @@ export function makeGranite(S, seed) {
   for (let i = 0; i < 10; i++) { const a = 0.3 + R() * 2.5, x = cx + Math.cos(a) * rx * 0.95, y = cy + Math.sin(a) * ry * 0.95; g.fillStyle = i % 2 ? 'rgba(66,100,40,0.9)' : 'rgba(110,140,60,0.85)'; g.beginPath(); g.ellipse(x, y, S * 0.05, S * 0.025, a, 0, 7); g.fill(); }
   return c;
 }
+
+// v0.17 #3: varied granite hill outcrops (8 distinct silhouettes: slab, twin-lobe, crag, stepped ridge, cleft, shelf, peak, cluster)
+// Kept separate from makeGranite (which vision.js uses for landmarks peeking through the locked mist).
+export function makeHillRock(S, seed) {
+  const c = mk(S * 1.8, S * 1.6), g = c.getContext('2d'), R = mulberry32(seed * 29 + 17);
+  const cx = c.width * 0.48, cy = c.height * 0.52, st = P.stone.map(hex);
+  const arch = seed % 8;
+  // Helper: draw one faceted/textured granite lobe with directional shading, ridge plane, crack & moss
+  const lobe = (ox, oy, rx, ry, pts, tone = 0, ridge = true) => {
+    g.fillStyle = 'rgba(14,20,12,0.42)';
+    g.beginPath(); g.ellipse(ox + S * 0.14, oy + ry * 0.52, rx * 1.04, ry * 0.62, 0, 0, 7); g.fill();
+    g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+    g.fillStyle = P.stone[0]; g.fill();
+    g.save(); g.clip();
+    // Base faceted gradient (upper-left sun to lower-right shadow)
+    const gr = g.createLinearGradient(ox - rx, oy - ry, ox + rx * 0.9, oy + ry * 0.95);
+    gr.addColorStop(0, P.stone[2]); gr.addColorStop(0.48, P.stone[1]); gr.addColorStop(1, P.stone[0]);
+    g.fillStyle = gr; g.fillRect(ox - rx * 1.4, oy - ry * 1.4, rx * 2.8, ry * 2.8);
+    // Crisp sunlit top facet + shadowed lower-right plane so it reads as rock, not an egg
+    if (ridge) {
+      const rx0 = ox - rx * (0.55 + R() * 0.2), ry0 = oy - ry * (0.35 + R() * 0.25);
+      const rx1 = ox + rx * (0.15 + R() * 0.25), ry1 = oy - ry * (0.05 + R() * 0.2);
+      const rx2 = ox + rx * (0.75 + R() * 0.2), ry2 = oy + ry * (0.35 + R() * 0.25);
+      g.fillStyle = 'rgba(240,236,224,0.22)';
+      g.beginPath(); g.moveTo(ox - rx * 1.2, oy - ry * 1.2); g.lineTo(rx2, ry2); g.lineTo(rx1, ry1); g.lineTo(rx0, ry0); g.lineTo(ox - rx * 1.2, oy + ry * 0.2); g.closePath(); g.fill();
+      g.fillStyle = 'rgba(18,22,18,0.26)';
+      g.beginPath(); g.moveTo(rx0, ry0); g.lineTo(rx1, ry1); g.lineTo(rx2, ry2); g.lineTo(ox + rx * 1.3, oy + ry * 1.3); g.lineTo(ox - rx * 1.1, oy + ry * 1.3); g.closePath(); g.fill();
+    }
+    // Stone dabs for painterly granite grain
+    const nDab = Math.round(280 * (rx * ry) / (S * S * 0.3));
+    for (let i = 0; i < Math.min(460, Math.max(120, nDab)); i++) {
+      const a = R() * 6.28, d = Math.sqrt(R());
+      const x = ox + Math.cos(a) * rx * d, y = oy + Math.sin(a) * ry * d;
+      const nx = (x - ox) / rx, ny = (y - oy) / ry, nz = Math.sqrt(Math.max(0, 1 - Math.min(1, nx * nx + ny * ny)));
+      let l = 0.2 + tone + (nx * L[0] + ny * L[1] + nz * L[2]) * 0.8 + (R() - 0.5) * 0.18;
+      l = Math.max(0, Math.min(1, l));
+      const [p0, p1, u] = l < 0.5 ? [st[0], st[1], l * 2] : [st[1], st[2], (l - 0.5) * 2];
+      g.fillStyle = `rgb(${p0[0] + (p1[0] - p0[0]) * u | 0},${p0[1] + (p1[1] - p0[1]) * u | 0},${p0[2] + (p1[2] - p0[2]) * u | 0})`;
+      g.beginPath(); g.ellipse(x, y, S * (0.045 + R() * 0.04), S * (0.025 + R() * 0.03), R() * 3.14, 0, 7); g.fill();
+    }
+    // Angular fracture line
+    g.strokeStyle = 'rgba(26,24,20,0.62)'; g.lineWidth = Math.max(1, S * 0.022);
+    g.beginPath();
+    const k0 = -0.7 + R() * 2.4;
+    g.moveTo(ox - Math.cos(k0) * rx * 0.5, oy - Math.sin(k0) * ry * 0.4);
+    g.lineTo(ox + (R() - 0.5) * rx * 0.25, oy + (R() - 0.5) * ry * 0.2);
+    g.lineTo(ox + Math.cos(k0 + 0.35) * rx * 0.85, oy + Math.sin(k0 + 0.35) * ry * 0.75);
+    g.stroke();
+    // Lichen spots
+    for (let i = 0; i < 7; i++) {
+      g.fillStyle = 'rgba(154,160,90,0.72)';
+      g.beginPath(); g.arc(ox - rx * 0.45 + R() * rx * 0.7, oy - ry * 0.5 + R() * ry * 0.5, S * (0.018 + R() * 0.03), 0, 7); g.fill();
+    }
+    // Base occlusion
+    g.fillStyle = 'rgba(12,16,10,0.36)';
+    g.beginPath(); g.ellipse(ox + rx * 0.08, oy + ry * 0.92, rx * 1.15, ry * 0.35, 0, 0, 7); g.fill();
+    g.restore();
+    // Subtle dark outline on the silhouette
+    g.strokeStyle = 'rgba(28,24,20,0.45)'; g.lineWidth = Math.max(1, S * 0.02);
+    g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.stroke();
+  };
+  const poly = (ox, oy, rx, ry, angles) => angles.map(([a, rm]) => [ox + Math.cos(a) * rx * rm, oy + Math.sin(a) * ry * rm]);
+  if (arch === 0) { // wide flat-topped granite slab
+    const rx = S * 0.74, ry = S * 0.38;
+    const pts = [[cx - rx, cy + ry * 0.3], [cx - rx * 0.85, cy - ry * 0.65], [cx - rx * 0.15, cy - ry * 0.92], [cx + rx * 0.62, cy - ry * 0.78], [cx + rx, cy - ry * 0.1], [cx + rx * 0.88, cy + ry * 0.75], [cx + rx * 0.1, cy + ry * 0.95], [cx - rx * 0.78, cy + ry * 0.82]];
+    lobe(cx, cy, rx, ry, pts, 0.02);
+  } else if (arch === 1) { // twin-lobe paired outcrop
+    const p1 = poly(cx - S * 0.22, cy - S * 0.04, S * 0.5, S * 0.44, [[0,0.9],[0.7,1],[1.4,0.85],[2.2,0.95],[3.0,1.05],[3.8,0.88],[4.6,1.0],[5.4,0.82]]);
+    const p2 = poly(cx + S * 0.3, cy + S * 0.12, S * 0.38, S * 0.34, [[0,1.0],[0.9,0.88],[1.7,1.02],[2.6,0.9],[3.5,0.96],[4.5,0.85],[5.4,0.98]]);
+    lobe(cx - S * 0.22, cy - S * 0.04, S * 0.5, S * 0.44, p1, 0.04);
+    lobe(cx + S * 0.3, cy + S * 0.12, S * 0.38, S * 0.34, p2, -0.08);
+  } else if (arch === 2) { // angular faceted crag (sharp heptagon)
+    const rx = S * 0.62, ry = S * 0.56;
+    const pts = [[cx - rx * 0.92, cy + ry * 0.38], [cx - rx * 0.68, cy - ry * 0.58], [cx - rx * 0.05, cy - ry * 1.0], [cx + rx * 0.58, cy - ry * 0.52], [cx + rx * 0.95, cy + ry * 0.18], [cx + rx * 0.52, cy + ry * 0.86], [cx - rx * 0.38, cy + ry * 0.88]];
+    lobe(cx, cy, rx, ry, pts, -0.04);
+  } else if (arch === 3) { // stepped ledge / ridge
+    const p1 = [[cx - S * 0.72, cy + S * 0.22], [cx - S * 0.56, cy - S * 0.48], [cx + S * 0.35, cy - S * 0.52], [cx + S * 0.74, cy - S * 0.08], [cx + S * 0.6, cy + S * 0.46], [cx - S * 0.48, cy + S * 0.52]];
+    const p2 = [[cx - S * 0.44, cy - S * 0.08], [cx - S * 0.32, cy - S * 0.56], [cx + S * 0.18, cy - S * 0.6], [cx + S * 0.42, cy - S * 0.22], [cx + S * 0.25, cy + S * 0.08], [cx - S * 0.28, cy + S * 0.1]];
+    lobe(cx, cy + S * 0.08, S * 0.72, S * 0.48, p1, -0.1, false);
+    lobe(cx - S * 0.04, cy - S * 0.26, S * 0.44, S * 0.34, p2, 0.08, true);
+  } else if (arch === 4) { // cleft / split boulder (two halves with dark seam)
+    const p1 = [[cx - S * 0.68, cy + S * 0.32], [cx - S * 0.62, cy - S * 0.38], [cx - S * 0.06, cy - S * 0.56], [cx + S * 0.02, cy + S * 0.42], [cx - S * 0.48, cy + S * 0.5]];
+    const p2 = [[cx + S * 0.08, cy - S * 0.44], [cx + S * 0.56, cy - S * 0.32], [cx + S * 0.7, cy + S * 0.22], [cx + S * 0.44, cy + S * 0.52], [cx + S * 0.06, cy + S * 0.44]];
+    lobe(cx - S * 0.32, cy, S * 0.38, S * 0.5, p1, 0.05);
+    lobe(cx + S * 0.36, cy + S * 0.04, S * 0.35, S * 0.46, p2, -0.09);
+  } else if (arch === 5) { // low weathered shelf + satellite stone
+    const p1 = [[cx - S * 0.76, cy + S * 0.15], [cx - S * 0.42, cy - S * 0.32], [cx + S * 0.38, cy - S * 0.28], [cx + S * 0.72, cy + S * 0.05], [cx + S * 0.48, cy + S * 0.44], [cx - S * 0.55, cy + S * 0.42]];
+    const p2 = poly(cx - S * 0.42, cy + S * 0.34, S * 0.24, S * 0.18, [[0,1],[1,0.9],[2,1.05],[3.2,0.85],[4.4,1],[5.3,0.9]]);
+    lobe(cx + S * 0.04, cy - S * 0.02, S * 0.74, S * 0.36, p1, 0.0);
+    lobe(cx - S * 0.42, cy + S * 0.34, S * 0.24, S * 0.18, p2, -0.06, false);
+  } else if (arch === 6) { // tall hunched peak
+    const rx = S * 0.5, ry = S * 0.62;
+    const pts = [[cx - rx * 0.9, cy + ry * 0.52], [cx - rx * 0.78, cy - ry * 0.28], [cx - rx * 0.22, cy - ry * 0.96], [cx + rx * 0.35, cy - ry * 0.74], [cx + rx * 0.86, cy + ry * 0.06], [cx + rx * 0.76, cy + ry * 0.66], [cx - rx * 0.12, cy + ry * 0.78]];
+    lobe(cx, cy, rx, ry, pts, 0.03);
+  } else { // 3-stone scree cluster
+    const p1 = poly(cx - S * 0.14, cy - S * 0.1, S * 0.44, S * 0.36, [[0,0.95],[0.8,0.85],[1.6,1.05],[2.5,0.9],[3.4,1.0],[4.4,0.82],[5.3,0.96]]);
+    const p2 = poly(cx + S * 0.34, cy + S * 0.06, S * 0.32, S * 0.26, [[0,1.0],[1.1,0.82],[2.1,1.0],[3.2,0.92],[4.3,0.86],[5.2,0.98]]);
+    const p3 = poly(cx - S * 0.28, cy + S * 0.28, S * 0.26, S * 0.2, [[0,0.92],[1.2,1.04],[2.4,0.86],[3.6,0.98],[4.9,0.9]]);
+    lobe(cx - S * 0.14, cy - S * 0.1, S * 0.44, S * 0.36, p1, 0.04);
+    lobe(cx + S * 0.34, cy + S * 0.06, S * 0.32, S * 0.26, p2, -0.07);
+    lobe(cx - S * 0.28, cy + S * 0.28, S * 0.26, S * 0.2, p3, -0.02, false);
+  }
+  // Moss tufts along lower base
+  for (let i = 0; i < 9; i++) {
+    const a = 0.35 + R() * 2.4, x = cx + Math.cos(a) * S * (0.48 + R() * 0.18), y = cy + Math.sin(a) * S * (0.36 + R() * 0.14);
+    g.fillStyle = i % 2 ? 'rgba(66,100,40,0.88)' : 'rgba(110,140,60,0.82)';
+    g.beginPath(); g.ellipse(x, y, S * 0.05, S * 0.024, a, 0, 7); g.fill();
+  }
+  return c;
+}
 export function makeBoulder(S, seed) {
-  const c = mk(S * 1.5, S * 1.3), g = c.getContext('2d'), R = mulberry32(seed * 7 + 3); const cx = c.width * 0.45, cy = c.height * 0.52;
-  g.fillStyle = sh(0.4); g.beginPath(); g.ellipse(cx + S * 0.14, cy + S * 0.2, S * 0.45, S * 0.22, 0, 0, 7); g.fill();
-  const pts = []; for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28, r = S * (0.34 + R() * 0.1); pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.78]); }
-  g.beginPath(); pts.forEach(([x, y]) => g.lineTo(x, y)); g.closePath();
+  const c = mk(S * 1.5, S * 1.3), g = c.getContext('2d'), R = mulberry32(seed * 11 + 3); const cx = c.width * 0.45, cy = c.height * 0.52;
+  const shapes = [
+    [1.15, 0.72, 7], [0.92, 0.92, 6], [1.22, 0.62, 8], [0.85, 0.88, 7], [1.08, 0.78, 6], [1.0, 0.68, 8]
+  ];
+  const [sx, sy, n] = shapes[seed % shapes.length];
+  g.fillStyle = sh(0.4); g.beginPath(); g.ellipse(cx + S * 0.14, cy + S * 0.2, S * 0.44 * sx, S * 0.22 * sy, 0, 0, 7); g.fill();
+  const pts = []; for (let i = 0; i < n; i++) { const a = i / n * 6.28 + (R() - 0.5) * 0.32, r = S * (0.31 + R() * 0.15); pts.push([cx + Math.cos(a) * r * sx, cy + Math.sin(a) * r * sy]); }
+  g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
   const gr = g.createLinearGradient(cx - S * 0.4, cy - S * 0.35, cx + S * 0.3, cy + S * 0.35); gr.addColorStop(0, P.stone[2]); gr.addColorStop(0.5, P.stone[1]); gr.addColorStop(1, P.stone[0]); g.fillStyle = gr; g.fill();
-  g.strokeStyle = 'rgba(36,28,22,0.55)'; g.lineWidth = S * 0.025; g.stroke();
-  g.strokeStyle = 'rgba(40,38,34,0.5)'; g.lineWidth = S * 0.02; g.beginPath(); g.moveTo(cx - S * 0.1, cy - S * 0.2); g.lineTo(cx + S * 0.05, cy + S * 0.05); g.lineTo(cx + S * 0.2, cy + S * 0.12); g.stroke();
+  g.save(); g.clip();
+  g.fillStyle = 'rgba(240,236,224,0.2)'; g.beginPath(); g.moveTo(cx - S * 0.5, cy - S * 0.5); g.lineTo(cx + S * 0.25, cy - S * 0.1); g.lineTo(cx - S * 0.1, cy + S * 0.1); g.lineTo(cx - S * 0.5, cy + S * 0.2); g.closePath(); g.fill();
+  g.restore();
+  g.strokeStyle = 'rgba(36,28,22,0.55)'; g.lineWidth = S * 0.025; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.stroke();
+  g.strokeStyle = 'rgba(40,38,34,0.55)'; g.lineWidth = S * 0.02; g.beginPath(); g.moveTo(cx - S * 0.12, cy - S * 0.18); g.lineTo(cx + S * (R() * 0.14 - 0.04), cy + S * 0.04); g.lineTo(cx + S * 0.22, cy + S * 0.12); g.stroke();
   for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(154,160,90,0.7)'; g.beginPath(); g.arc(cx - S * 0.15 + R() * S * 0.25, cy - S * 0.2 + R() * S * 0.15, S * (0.02 + R() * 0.03), 0, 7); g.fill(); }
   return c;
 }
@@ -248,7 +365,7 @@ export function makePawn(look, S) {
       if (L.style === 'long' && dir !== 'S') { g.fillStyle = shade(L.hair, -0.08); g.beginPath(); g.roundRect(cx - rx + (side ? -1 : 1), headY - 2, 2 * rx - (side ? 6 : 2), 18, 5); g.fill(); }
       g.fillStyle = gr; headShape(); g.fill();
       if (L.mark && dir !== 'N') marks();
-      if (dir === 'S') { g.fillStyle = '#2a1d16'; g.fillRect(cx - 4.5 * L.headW, headY + 0.5, 2.2, 2.4); g.fillRect(cx + 2.3 * L.headW, headY + 0.5, 2.2, 2.4); g.fillStyle = shade(L.skin, -0.25); g.fillRect(cx - 1.5, headY + 6 * L.headH, 3, 1.2); }
+      if (dir === 'S') { g.fillStyle = '#2a1d16'; if (L.pose === 'sleep') { g.fillRect(cx - 5 * L.headW, headY + 1.6, 3, 1.1); g.fillRect(cx + 2 * L.headW, headY + 1.6, 3, 1.1); } else { g.fillRect(cx - 4.5 * L.headW, headY + 0.5, 2.2, 2.4); g.fillRect(cx + 2.3 * L.headW, headY + 0.5, 2.2, 2.4); } g.fillStyle = shade(L.skin, -0.25); g.fillRect(cx - 1.5, headY + 6 * L.headH, 3, 1.2); }
       if (side) { g.fillStyle = '#2a1d16'; g.fillRect(cx + 4.5 * L.headW, headY + 0.5, 2.2, 2.4); g.fillStyle = L.skin; g.beginPath(); g.arc(cx + rx - 0.5, headY + 3, 2, 0, 7); g.fill(); }
       g.fillStyle = L.hair;
       const st = L.style;
@@ -336,16 +453,38 @@ function lieGeom(look) {
 }
 export function lyingFrame(look, mode, S = 64, opts = {}) {
   const k = S / 64, OYp = PAWN_OY, G = lieGeom(look);
-  const pose = mode === 'sleep' ? null : mode;
+  const pose = mode;
   const up = makePawn({ ...look, pose, _raw: true }, S).S[mode === 'downed' ? 1 : 0];
   const c = mk(LIE.W * k, LIE.H * k), g = c.getContext('2d');
   if (mode === 'sleep') {
     const sy = 0.84; g.save(); g.translate(LIE.AX * k, LIE.AY * k); g.scale(1, sy); g.translate(-32 * k, -(G.mid + OYp) * k); g.drawImage(up, 0, 0);
-    if (opts.blanket !== false) { // v0.16: a bed sleeper passes blanket:false, the bedroll paints its own wool blanket
-      const bw = 13 * (look.build || 1) * 1.25 + 3, y0 = G.shY + 3 + OYp, y1 = G.footY + 3 + OYp, col = look.coat;
-      g.fillStyle = shade(col, -0.08); g.beginPath(); g.roundRect((32 - bw) * k, y0 * k, 2 * bw * k, (y1 - y0) * k, 6 * k); g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect((32 - bw) * k, y0 * k, 2 * bw * k, 3.5 * k);
-      g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = k; g.beginPath(); g.moveTo((32 - bw + 3) * k, (y0 + (y1 - y0) * 0.55) * k); g.quadraticCurveTo(32 * k, (y0 + (y1 - y0) * 0.62) * k, (32 + bw - 3) * k, (y0 + (y1 - y0) * 0.5) * k); g.stroke();
+    if (opts.blanket !== false) { // v0.17 #4: race-shaped tucked ground blanket (bed sleepers pass blanket:false)
+      const bld = look.build || 1, garb = look.garb || 'coat', tall = (look.tall || 1) > 1.08 || (look.legs || 1) > 1.08;
+      const col = look.coat, y1 = G.footY + 2 + OYp;
+      g.fillStyle = shade(col, -0.08);
+      if (garb === 'bell') { // Fernkin: A-line flared blanket with frond-notched hem, leaf collar visible above
+        const y0 = G.shY + 6 + OYp, tw = 11 * bld, hw = 19.5 * bld;
+        g.beginPath(); g.moveTo((32 - tw) * k, y0 * k); g.lineTo((32 + tw) * k, y0 * k); g.lineTo((32 + hw) * k, (y1 - 2) * k);
+        for (let i = 4; i >= 0; i--) g.lineTo((32 - hw + 2 * hw * i / 4) * k, (y1 + (i % 2 ? 2.5 : -1.5)) * k);
+        g.closePath(); g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect((32 - tw) * k, y0 * k, 2 * tw * k, 3 * k);
+        g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = k; g.beginPath(); g.moveTo((32 - hw * 0.72) * k, (y0 + (y1 - y0) * 0.56) * k); g.quadraticCurveTo(32 * k, (y0 + (y1 - y0) * 0.64) * k, (32 + hw * 0.72) * k, (y0 + (y1 - y0) * 0.52) * k); g.stroke();
+      } else if (garb === 'mantle') { // Cairnfolk: broad stout blanket tucked below the scalloped shoulder mantle
+        const y0 = G.shY + 8 + OYp, bw = 13 * bld * 1.32 + 3;
+        g.beginPath(); g.roundRect((32 - bw) * k, y0 * k, 2 * bw * k, (y1 - y0) * k, 5 * k); g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect((32 - bw + 1) * k, y0 * k, (2 * bw - 2) * k, 3.2 * k);
+        g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = k; g.beginPath(); g.moveTo((32 - bw + 3) * k, (y0 + (y1 - y0) * 0.55) * k); g.quadraticCurveTo(32 * k, (y0 + (y1 - y0) * 0.63) * k, (32 + bw - 3) * k, (y0 + (y1 - y0) * 0.5) * k); g.stroke();
+      } else if (tall) { // Heronfolk: long, narrow tapered blanket preserving their slender silhouette
+        const y0 = G.shY + 4 + OYp, tw = 12 * bld + 2, hw = 10 * bld + 1.5;
+        g.beginPath(); g.moveTo((32 - tw) * k, y0 * k); g.lineTo((32 + tw) * k, y0 * k); g.lineTo((32 + hw) * k, y1 * k); g.lineTo((32 - hw) * k, y1 * k); g.closePath(); g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect((32 - tw) * k, y0 * k, 2 * tw * k, 3 * k);
+        g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = k; g.beginPath(); g.moveTo((32 - tw + 2) * k, (y0 + (y1 - y0) * 0.52) * k); g.quadraticCurveTo(32 * k, (y0 + (y1 - y0) * 0.58) * k, (32 + tw - 2) * k, (y0 + (y1 - y0) * 0.48) * k); g.stroke();
+      } else { // Human: classic tucked blanket
+        const y0 = G.shY + 4 + OYp, bw = 13 * bld * 1.18 + 2.5;
+        g.beginPath(); g.roundRect((32 - bw) * k, y0 * k, 2 * bw * k, (y1 - y0) * k, 6 * k); g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect((32 - bw) * k, y0 * k, 2 * bw * k, 3.5 * k);
+        g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = k; g.beginPath(); g.moveTo((32 - bw + 3) * k, (y0 + (y1 - y0) * 0.55) * k); g.quadraticCurveTo(32 * k, (y0 + (y1 - y0) * 0.62) * k, (32 + bw - 3) * k, (y0 + (y1 - y0) * 0.5) * k); g.stroke();
+      }
     }
     g.restore(); return outline(c, k);
   }

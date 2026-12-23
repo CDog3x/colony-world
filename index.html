@@ -37,6 +37,12 @@
     <p id="trade-msg"></p>
     <button type="button" id="trade-ok" disabled>Confirm deal</button>
   </div>
+  <div id="work" class="hidden">
+    <header><b>Work priorities</b><button type="button" class="px" id="work-x">×</button></header>
+    <div id="work-tabs"></div>
+    <p class="sub">Top runs first · tap priority to toggle · ▲▼ to reorder</p>
+    <div id="work-list"></div>
+  </div>
   <div id="log"></div>
   <div id="colonylog" class="hidden"></div>
   <div id="perf" class="hidden"></div>
@@ -55,6 +61,7 @@
     <button data-tool="hearth"><i>♨</i>Hearth</button>
     <button data-tool="grave"><i>🪦</i>Graveyard</button>
     <button data-tool="cancel"><i>✖</i>Cancel</button>
+    <button data-tool="work" id="work-btn"><i>📋</i>Work</button>
     <button data-tool="colony"><i>☰</i>Menu</button>
   </div>
   <div id="hint"></div>

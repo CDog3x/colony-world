@@ -77,11 +77,11 @@ export function tendInjuries(p, poultice) {
   for (const i of p.injuries) { i.bleeding = false; i.tended = true; if (poultice) i.poultice = true; }
 }
 
-export function healRate(p, inBed) {
-  // §9: bed 0.012 tended / 0.004 untended; awake 0.004 / 0.001. Frost heals as tended. Poultice ×2.
+export function healRate(p, inBed, byFire = false) {
+  // §9: bed 0.012 tended / 0.004 untended; downed by campfire 0.008 / 0.003; awake 0.004 / 0.001. Frost heals as tended. Poultice ×2.
   return (i) => {
     const tended = i.tended || i.kind === 'frost';
-    let r = inBed ? (tended ? 0.012 : 0.004) : (tended ? 0.004 : 0.001);
+    let r = inBed ? (tended ? 0.012 : 0.004) : byFire ? (tended ? 0.008 : 0.003) : (tended ? 0.004 : 0.001);
     if (i.poultice) r *= 2;
     return r;
   };
@@ -107,7 +107,8 @@ export function hourTick(sim, p) {
   }
 
   if (p.injuries && p.injuries.length) {
-    const rate = healRate(p, inBed(p));
+    const byFire = !!(p.downed && !inBed(p) && nearFire(sim, p.x + 0.5, p.y + 0.5, 4));
+    const rate = healRate(p, inBed(p), byFire);
     for (const i of p.injuries) i.sev = Math.max(0, i.sev - rate(i));
     p.injuries = p.injuries.filter(i => i.sev > 0.0005);
   }
@@ -172,8 +173,8 @@ export function clockTick(sim, p) {
 }
 
 export function tryGetUp(sim, p) {
-  // §9: a downed colonist in bed stops being downed once health is back above 0.30
-  if (p.downed && p.health > 0.30 && inBed(p)) getUp(sim, p);
+  // v0.17 #7: a downed colonist recovers once health is back above 0.30 either in a bed or beside a lit campfire
+  if (p.downed && p.health > 0.30 && (inBed(p) || nearFire(sim, p.x + 0.5, p.y + 0.5, 4))) getUp(sim, p);
 }
 
 export function onInjured(sim, p, rec, src) {

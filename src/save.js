@@ -10,7 +10,7 @@ import { Sim, withHunt, withFood } from './sim.js';
 import { derive } from './people.js';
 import { storySave, storyLoad } from './storyteller.js';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export const EXT_SECTIONS = ['animals', 'food', 'seasons', 'visitors', 'health']; // all filled as of v0.14
 const MIGRATE = {
   // v0.9 -> v0.10: pawns gain the health stub + hunting (sim/animals.md, health.md §11); animals come from the fresh world
@@ -52,6 +52,8 @@ const MIGRATE = {
     d.ext.health = d.ext.health || { corpses: [], graves: [], memorial: [], fallen: [], colonyName: '', nextCorpseId: 1, nextGraveId: 1, lost: false };
     d.v = 6; return d;
   },
+  // v0.16 -> v0.17: hides as items and optional fur-lined bedrolls (th.fur); all fields default cleanly
+  6: d => { d.v = 7; return d; },
 };
 export function migrate(d) {
   if (!d || d.game !== 'colony-world') throw new Error('not a Colony World save');
@@ -125,7 +127,7 @@ export function snapshot(sim, R = null) {
   const thing = t => { const o = { ...t }; delete o.id; return o; }; // dead ones too: a saved job may still point at one
   const pawn = p => { const o = {}; for (const k in p) if (!PAWN_SKIP.has(k) && k[0] !== '_') o[k] = p[k]; o.bed = p.bed ? p.bed.id : null; if (p.watch) { const { o: _o, ...wt } = p.watch; o.watch = wt; } return structuredClone(o); };
   return {
-    game: 'colony-world', v: SAVE_VERSION, app: 'v0.14', seed: w.seed, savedAt: Date.now(),
+    game: 'colony-world', v: SAVE_VERSION, app: 'v0.17', seed: w.seed, savedAt: Date.now(),
     sim: { minute: sim.minute, rng: sim.rng.state(), weather: { ...sim.weather }, wetness: sim.wetness, wind: sim.wind, coldSnapUntil: sim.coldSnapUntil, heatWaveUntil: sim.heatWaveUntil, events: [...sim.events], nextEvent: sim.nextEvent,
       res: [...sim.res], pathBudget: sim.pathBudget, pendingBP: structuredClone(sim.pendingBP), stats: { ...sim.stats, expanded: sim.pf.expanded }, levelUps: structuredClone(sim.levelUps), levelSeq: sim.levelSeq || 0, sightLogNext: sim.sightLogNext || 0,
       logs: structuredClone(sim.logs || []), letters: structuredClone(sim.letters || []) },
@@ -154,7 +156,7 @@ export function restoreFog(d, vision) { if (!d.fog || !vision) return; const u =
 // everything that can change.
 export function restore(d0) {
   const d = migrate(d0), S = d.sim;
-  const sim = new Sim(d.seed, { colonists: d.pawns.map(p => ({ name: p.name, race: p.race, traits: p.traits, look: p.look, points: {}, work: p.work })) });
+  const sim = new Sim(d.seed, { colonists: d.pawns.map(p => ({ name: p.name, race: p.race, traits: p.traits, look: p.look, points: {}, work: p.work, workRaw: true })) });
   const w = sim.world;
   w.rng.setState(d.world.rng);
   for (const k of ['terrain', 'wear', 'path', 'zone', 'roof', 'desig', 'thingAt', 'itemAt']) unrle(d.world[k], w[k]);

@@ -126,6 +126,13 @@ export function bedroll(g, sx, sy, Z, opts = {}) {
     g.strokeStyle = OL; g.lineWidth = Math.max(1, Z * 0.016); g.stroke();
     g.strokeStyle = 'rgba(255,248,226,0.35)'; g.lineWidth = Math.max(1, Z * 0.014); g.beginPath(); g.moveTo(r * 0.22, yF - r * 0.95); g.quadraticCurveTo(r * 0.7, yF - r * 0.5, r * 0.75, yF - r * 0.2); g.stroke();
   }
+  // 4b. v0.17 #8: fur-lined pelt trim across the upper fold of the bedroll
+  if (opts.fur) {
+    const fy = yH + PH * 0.72, fh = Z * 0.14;
+    g.fillStyle = '#C8A878'; g.beginPath(); g.roundRect(-BW * 0.51, fy, BW * 1.02, fh, fh * 0.45); g.fill();
+    g.strokeStyle = OL; g.lineWidth = Math.max(1, Z * 0.015); g.stroke();
+    g.fillStyle = '#E8D6B4'; g.beginPath(); g.roundRect(-BW * 0.44, fy + fh * 0.18, BW * 0.88, fh * 0.36, fh * 0.2); g.fill();
+  }
   // 5. rolled pillow / head end (a short cylinder, end-cap facing slightly toward the camera)
   const py = yH + PH * 0.15, pw = PR, ph = PH;
   g.fillStyle = 'rgba(20,14,8,0.28)'; g.beginPath(); g.ellipse(Z * 0.02, py + ph * 0.35, pw * 0.5, ph * 0.42, 0, 0, 7); g.fill();

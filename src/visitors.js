@@ -12,7 +12,7 @@ import { healthFields, clockTick, hourTick } from './health.js';
 export const VISITOR_CAP = 4, COLONY_CAP = 5;
 export const BUY_MUL = 0.8, SELL_MUL = 1.25; // trader buys at 0.8×, sells at 1.25×
 export const TRADE_KINDS = ['meals', 'poultice', 'cloak'];
-export const TRADER_BUYS = new Set(['wood', 'stone', 'berries', 'potatoes', 'meat', 'meal_simple', 'stew', 'meals', 'carcass']);
+export const TRADER_BUYS = new Set(['wood', 'stone', 'berries', 'potatoes', 'meat', 'meal_simple', 'stew', 'meals', 'carcass', 'hide']);
 const PATH_GAP = 120; // game minutes between A* searches per visitor
 const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
 

@@ -61,7 +61,7 @@ export class Sim {
   makePawn(n, i, x, y) {
     const lv = n.levels || startLevels(n), sk = {}; for (const k of SKILL_KEYS) sk[k] = { lvl: lv[k] || 0, xp: 0 }; // starting level = that level's cumulative XP; progress starts at 0
     const look = raceLook({ ...n, race: RACE_ALIAS[n.race] || n.race || 'human' });
-    return derive({ id: i, name: n.name, race: RACE_ALIAS[n.race] || n.race || 'human', traits: [...(n.traits || [])], look, shirt: look.coat, work: withFood(withHunt(n.work || workOrder(lv))), sk, x, y, tx: x, ty: y, food: 0.75 - i * 0.08, rest: 0.8 - i * 0.05, joy: 0.6, mood: 0.6, thoughts: [],
+    return derive({ id: i, name: n.name, race: RACE_ALIAS[n.race] || n.race || 'human', traits: [...(n.traits || [])], look, shirt: look.coat, work: n.workRaw ? [...n.work] : withFood(withHunt(n.work || workOrder(lv))), sk, x, y, tx: x, ty: y, food: 0.75 - i * 0.08, rest: 0.8 - i * 0.05, joy: 0.6, mood: 0.6, thoughts: [],
       job: null, jobName: 'Idle', carry: null, health: 1, injuries: [], downed: false, fight: null, huntNext: 0, stalking: false, asleep: false, speed: 0.13, facing: 1, dir: 'S', moving: 0, bed: null, thinkIn: i * 3, workAnim: 0, breakUntil: -1, ...healthFields(this.day) });
   }
 
@@ -250,6 +250,16 @@ export class Sim {
   foodLoad(f) { const w = this.world; for (const it of w.items) if (it.alive && ITEM_INFO[it.type] && ITEM_INFO[it.type].spoil) it.fresh = 1;
     if (f) for (const [id, v] of f.fresh || []) if (w.items[id]) w.items[id].fresh = v;
     this.foodFirst = f && f.first ? { ...f.first } : {}; this.cards = f && f.cards ? structuredClone(f.cards) : []; this.cardSeq = f ? f.cardSeq || 0 : 0; }
+  // v0.17 #8: line a bedroll with 1 deer hide (better bedding: +25% rest rate and +3 warm fur bedding thought)
+  lineBedWithHide(th) {
+    if (!th || !th.alive || th.kind !== K.BED || th.fur) return false;
+    const w = this.world;
+    const hides = w.items.filter(it => it.alive && it.type === ITEM.HIDE && it.count > 0);
+    if (!hides.length) return false;
+    hides.sort((a, b) => (w.zone[w.idx(b.x, b.y)] === 1 ? 1 : 0) - (w.zone[w.idx(a.x, a.y)] === 1 ? 1 : 0));
+    w.takeItem(hides[0], 1); th.fur = 1; w.markDirty(th.x, th.y);
+    this.log('Lined a bedroll with deer hide.', 'build'); return true;
+  }
   // v0.11 alert cards (render: notice.js reads cards past its cardSeq): a carcass waiting with no butcher spot, once
   // per stretch; it clears when there's a spot (built or planned) or no carcass left
   card(kind, title, body, x, y) { (this.cards ||= []).push({ kind, title, body, x, y, m: this.minute }); if (this.cards.length > 10) this.cards.shift(); this.cardSeq = (this.cardSeq || 0) + 1; }
@@ -759,10 +769,11 @@ function* jobSleep(sim, p, st) {
   const sp = st.spot;
   if (st.ph === 1) {
     if (!(yield* goTo(sim, p, onTile(sp.x, sp.y), sp.x, sp.y, st))) return;
-    p.asleep = true; st.roofed = !!w.roof[w.idx(sp.x, sp.y)]; st.rate = (MPT / (7 * 60)) * (sp.bed ? 1.15 : 0.85) * (st.roofed ? 1.1 : 1); step(st);
+    p.asleep = true; st.roofed = !!w.roof[w.idx(sp.x, sp.y)]; const bth = sp.bed ? w.thing(sp.x, sp.y) : null; st.fur = !!(bth && bth.fur); st.rate = (MPT / (7 * 60)) * (sp.bed ? (st.fur ? 1.44 : 1.15) : 0.85) * (st.roofed ? 1.1 : 1); step(st);
   }
   while (p.rest < 1) { p.rest += st.rate; const h = sim.hour; if (p.food < 0.1 || (p.rest > 0.85 && h >= 6 && h < 21 && !hasTrait(p, 'owl'))) break; yield; }
   p.asleep = false;
+  if (st.fur) sim.addThought(p, 'furbed', 'Warm fur bedding', 3, 720);
   if (sp.bed && st.roofed) {
     sim.addThought(p, 'slept', 'Slept in a sheltered bed', 4, 720);
     if (sim.tempAt(Math.floor(p.x), Math.floor(p.y)) < 6) sim.addThought(p, 'sleptcold', 'Slept cold', -3, 360);
@@ -837,8 +848,8 @@ function* jobButcher(sim, p, st) {
   if (st.ph === 1) { if (!(yield* goTo(sim, p, onTile(c.x, c.y), c.x, c.y, st)) || !c.alive) return; const fresh = c.fresh ?? 1, n = w.takeItem(c, c.count); sim.res.delete('i' + c.id); p.carry = { type: ITEM.CARCASS, count: n, fresh }; step(st); }
   if (st.ph === 2) { if (!t.alive || !(yield* goTo(sim, p, adjT(t), t.x, t.y, st)) || !t.alive) return; face(p, t.x, t.y); step(st); }
   if (!(yield* work(sim, p, 180, 'cleaver', i => { if (!t.alive) return false; t.busy = sim.stats.ticks; if (i % 40 === 1) sim.hearing.emit(t.x + 0.5, t.y + 0.5, 0.3, 'chop', p); }, st))) return;
-  const n = p.carry.count, fresh = p.carry.fresh ?? 1; p.carry = null; w.addItem(ITEM.MEAT, p.tx, p.ty, n, fresh); t.used = 1; t.hide = 1;
-  sim.log(p.name.split(' ')[0] + ' butchered a deer: ' + n + ' raw meat.', 'butcher');
+  const n = p.carry.count, fresh = p.carry.fresh ?? 1; p.carry = null; w.addItem(ITEM.MEAT, p.tx, p.ty, n, fresh); w.addItem(ITEM.HIDE, p.tx, p.ty, 1); t.used = 1; t.hide = 1;
+  sim.log(p.name.split(' ')[0] + ' butchered a deer: ' + n + ' raw meat and 1 hide.', 'butcher');
 }
 // v0.11 cooking: reserve the spot and the ingredient stacks, gather them into a bag (p.bag, so an interrupted cook
 // drops them back), cook at the spot (no skill), put the meal down beside it.

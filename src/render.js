@@ -12,7 +12,7 @@ import { valueNoise, hash2, clamp, lerp, smooth } from './noise.js';
 import { Vision, MG as MG_V } from './vision.js';
 import { Sound } from './sound.js';
 import { Notice } from './notice.js';
-import { P, hex, makeTrees, makeBush, makeBoulder, makeGranite, makeCrops, makePawn, PAWN_OY, makeGlow, makeCanopyPattern, applyPalette, lyingFrame, LIE } from './sprites.js';
+import { P, hex, makeTrees, makeBush, makeBoulder, makeGranite, makeHillRock, makeCrops, makePawn, PAWN_OY, makeGlow, makeCanopyPattern, applyPalette, lyingFrame, LIE } from './sprites.js';
 import { MARK } from './visitorart.js';
 import * as POL from './polishart.js';
 import { paletteStep, lookFor, snowStageOf, FLAKE_HEX, FAR_FLAKE_HEX } from './seasonart.js';
@@ -46,12 +46,12 @@ function syncRamps(look) {
 // dawn: [amber alpha scale, r, g, b] of the dawn amber key.
 const AMB_0 = [[0, 0x5C, 0x6C, 0x9E], [4.6, 0x5C, 0x6C, 0x9E], [5.5, 0xB8, 0x98, 0xB0], [6.3, 0xFF, 0xD3, 0x9A], [7.6, 0xFF, 0xEE, 0xD6], [12, 0xFF, 0xF8, 0xEA],
   [16.4, 0xFF, 0xEE, 0xD4], [17.7, 0xFF, 0xD8, 0xB0], [18.7, 0xDC, 0xAE, 0xD0], [19.6, 0x9C, 0x90, 0xCA], [20.6, 0x5C, 0x6C, 0x9E], [24, 0x5C, 0x6C, 0x9E]];
-const AMB_1 = [[0, 0x5C, 0x6C, 0x9E], [4.6, 0x5C, 0x6C, 0x9E], [5.5, 0xB8, 0x98, 0xB0], [6.3, 0xFF, 0xD3, 0x9A], [7.6, 0xFF, 0xEE, 0xD6], [12, 0xFF, 0xF8, 0xEA],
-  [16.4, 0xFF, 0xEE, 0xD4], [18.3, 0xFF, 0xD0, 0xA0], [19.3, 0xF2, 0xB4, 0xA4], [20.1, 0xA8, 0x94, 0xC4], [21.0, 0x5C, 0x6C, 0x9E], [24, 0x5C, 0x6C, 0x9E]];
+const AMB_1 = [[0, 0x34, 0x42, 0x6B], [4.6, 0x34, 0x42, 0x6B], [5.5, 0xB8, 0x98, 0xB0], [6.3, 0xFF, 0xD3, 0x9A], [7.6, 0xFF, 0xEE, 0xD6], [12, 0xFF, 0xF8, 0xEA],
+  [16.4, 0xFF, 0xEE, 0xD4], [18.3, 0xFF, 0xD0, 0xA0], [19.3, 0xF2, 0xB4, 0xA4], [20.1, 0x98, 0x86, 0xB6], [21.0, 0x34, 0x42, 0x6B], [24, 0x34, 0x42, 0x6B]];
 const LV = [
   { amb: AMB_0, gold: [16.4, 17.7, 18.6, 19.6], rose: [18.0, 18.8, 19.5, 20.2], fade: [18.1, 18.9], dawn: [1, 255, 150, 78] },
   { amb: AMB_1, gold: [16.8, 18.2, 19.3, 20.2], rose: [18.9, 19.6, 20.1, 20.8], fade: [18.9, 19.8], dawn: [0.6, 255, 170, 110] }]; // v0.16 #7: the dawn amber key is 40% weaker and pinker, so greens stay sage instead of olive
-const keyWindow = h => (h >= 16.4 && h < 21.1) || (h >= 5.0 && h < 7.9); // hours where LV[0] and LV[1] can differ
+const keyWindow = h => h >= 16.4 || h < 7.9; // hours where LV[0] and LV[1] can differ (dusk, night, dawn)
 const CAMP_PROPS = [[-1.0, -0.72, 0, -0.55], [1.0, -0.72, 0, 0.55], [-1.6, 0.2, 1, 0]]; // dx, dy from the fire centre (tiles), 0 = log seat / 1 = woodpile, angle
 const RAIN_AMB = [0xA4, 0xB4, 0xAA]; // rain grade: cool, slightly green so it doesn't go to grey soup
 const OUT = new Float32Array(3);
@@ -67,7 +67,7 @@ export class Renderer {
     // Internal resolution: DPR capped at 2 and at ~1.25 MPx (ART-SPEC caps the long edge near 1080 px; we allow a bit more for crispness)
     this.scale = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt((innerWidth > 900 ? 2.6e6 : 1.25e6) / (innerWidth * innerHeight))); this.lightScale = 0.25;
     this.light = document.createElement('canvas'); this.lg = this.light.getContext('2d');
-    this.time = 0; this.cloudOn = true; this.rain = []; this.rainFar = []; this.splash = []; this.flies = []; this.smoke = [];
+    this.time = 0; this.cloudOn = true; this.rain = []; this.rainFar = []; this.splash = []; this.flies = []; this.smoke = []; this._doorOpen = new Map();
     this.S = 64; this._step = null; this._sn = -1; this._fogSt = 0; this.fogArtD = 0; this.look = null; this.farStale = false;
     this.fogField = makeField(this, valueNoise);
     this.syncLook(true);
@@ -315,16 +315,20 @@ export class Renderer {
     const end = (cx, cy, r) => { g.fillStyle = '#B08A58'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); g.strokeStyle = 'rgba(90,60,30,0.7)'; g.lineWidth = 1; g.beginPath(); g.arc(cx, cy, r * 0.55, 0, 7); g.stroke(); g.strokeStyle = 'rgba(40,24,12,0.6)'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); };
     const horiz = c.e || c.w || !(c.n || c.s);
     if (door && horiz) {
-      // threshold on the cap, plank door on the face
-      g.fillStyle = '#6b4a2b'; g.fillRect(bx, by, ts, capH); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(bx, by + capH * 0.45, ts, capH * 0.1);
-      const fy = by + capH, fhh = face ? fh : ts * 0.45; const dy = face ? fy : by + ts * 0.55;
-      g.fillStyle = '#5a3b20'; g.fillRect(bx, dy - 2, ts * 0.12, fhh + 2); g.fillRect(bx + ts * 0.88, dy - 2, ts * 0.12, fhh + 2);
-      for (let k = 0; k < 4; k++) { g.fillStyle = k % 2 ? '#93683a' : '#a5784a'; g.fillRect(bx + ts * (0.13 + k * 0.185), dy, ts * 0.18, fhh); }
-      g.fillStyle = '#2f2f2c'; g.fillRect(bx + ts * 0.12, dy + fhh * 0.22, ts * 0.76, Math.max(1.5, ts * 0.05)); g.fillRect(bx + ts * 0.12, dy + fhh * 0.68, ts * 0.76, Math.max(1.5, ts * 0.05));
-      g.fillStyle = '#d8b56a'; g.beginPath(); g.arc(bx + ts * 0.74, dy + fhh * 0.48, Math.max(1.2, ts * 0.035), 0, 7); g.fill();
+      // v0.17 #6: bake threshold & jambs only; drawDoor animates the swinging leaf live
+      g.fillStyle = '#735334'; g.fillRect(bx, by, ts, ts);
+      g.fillStyle = '#5c4026'; g.fillRect(bx + ts * 0.12, by + ts * 0.1, ts * 0.76, ts * 0.8);
+      g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(bx + ts * 0.12, by + capH * 0.45, ts * 0.76, ts * 0.08);
+      g.fillStyle = '#5a3b20'; g.fillRect(bx, by, ts * 0.12, ts); g.fillRect(bx + ts * 0.88, by, ts * 0.12, ts);
+      g.fillStyle = 'rgba(232,200,140,0.25)'; g.fillRect(bx, by, ts * 0.12, Math.max(1, ts * 0.04)); g.fillRect(bx + ts * 0.88, by, ts * 0.12, Math.max(1, ts * 0.04));
       return;
     }
-    if (door) { g.fillStyle = '#6b4a2b'; g.fillRect(bx, by, ts, ts); for (let k = 0; k < 4; k++) { g.fillStyle = k % 2 ? '#93683a' : '#a5784a'; g.fillRect(bx + ts * 0.12, by + ts * (0.1 + k * 0.2), ts * 0.76, ts * 0.18); } return; }
+    if (door) {
+      g.fillStyle = '#735334'; g.fillRect(bx, by, ts, ts);
+      g.fillStyle = '#5c4026'; g.fillRect(bx + ts * 0.12, by + ts * 0.12, ts * 0.76, ts * 0.76);
+      g.fillStyle = '#5a3b20'; g.fillRect(bx, by, ts, ts * 0.12); g.fillRect(bx, by + ts * 0.88, ts, ts * 0.12);
+      return;
+    }
     // cap: two parallel logs seen from above, running along the wall
     const pal = ['#5c3d22', '#8C6236', '#C99D63'];
     g.fillStyle = '#3e2a17'; g.fillRect(bx, by, ts, capH);
@@ -357,7 +361,7 @@ export class Renderer {
   bakeGranite(g, x, y, bx, by, ts) {
     const w = this.w, R = (dx, dy) => w.inb(x + dx, y + dy) && w.terrain[w.idx(x + dx, y + dy)] === T.ROCK;
     if (!(R(0, -1) && R(-1, 0) && R(1, 0) && R(0, 1))) return; const hv = hash2(x, y, 141); if (hv > 0.42) return;
-    const deep = R(0, -2) && R(0, 2) && R(-2, 0) && R(2, 0); const c = this.granite[Math.floor(hash2(y, x, 142) * 4)], sc = ts / 64 * (deep ? 1.5 + hv * 1.6 : 1.0 + hv * 1.2);
+    const deep = R(0, -2) && R(0, 2) && R(-2, 0) && R(2, 0); const set = this.hillRocks || this.granite, c = set[Math.floor(hash2(y, x, 142) * set.length)], sc = ts / 64 * (deep ? 1.4 + hv * 1.5 : 0.95 + hv * 1.15);
     g.drawImage(c, bx + ts * (0.5 + (hash2(x, y, 143) - 0.5) * 0.4) - c.width * sc * 0.46, by + ts * (0.55 + (hash2(x, y, 144) - 0.5) * 0.3) - c.height * sc * 0.55, c.width * sc, c.height * sc);
   }
   bakeFireRing(g, bx, by, ts, x, y) {
@@ -440,9 +444,11 @@ export class Renderer {
     if (SN) [...this.bushV, ...this.bushB].forEach((c, i) => snowCap(c, SNOW_PAL, SN * 0.85, 61 + i));
     if (look.noBerries) this.bushB = this.bushV.slice(0, 2);
     this.bush = [this.bushV[0], look.noBerries ? this.bushV[0] : this.bushB[0]];
-    this.boulders = [0, 1, 2].map(i => makeBoulder(S, i));
+    this.boulders = [0, 1, 2, 3, 4, 5].map(i => makeBoulder(S, i));
     if (SN) this.boulders.forEach((c, i) => snowCap(c, SNOW_PAL, SN, 71 + i));
     this.granite = [0, 1, 2, 3].map(i => makeGranite(S, i));
+    this.hillRocks = [0, 1, 2, 3, 4, 5, 6, 7].map(i => makeHillRock(S, i));
+    if (SN) this.hillRocks.forEach((c, i) => snowCap(c, SNOW_PAL, SN, 81 + i));
     this.crops = makeCrops(S);
     const FD = this.fogArtD || 0, SS = this.S;
     if (FD) {
@@ -477,7 +483,7 @@ export class Renderer {
     for (let i = 0; i < AMB.length - 1; i++) if (h >= AMB[i][0] && h < AMB[i + 1][0]) { a = AMB[i]; b = AMB[i + 1]; break; }
     const t = smooth(0, 1, (h - a[0]) / (b[0] - a[0])); let r = lerp(a[1], b[1], t), g = lerp(a[2], b[2], t), bl = lerp(a[3], b[3], t);
     const wet = clamp(s.weather.rain * 1.1 + s.weather.cloud * 0.35, 0, 1); const night = 1 - s.daylight();
-    const rr = lerp(RAIN_AMB[0], 0x5C, night), rg = lerp(RAIN_AMB[1], 0x6C, night), rb = lerp(RAIN_AMB[2], 0xA2, night);
+    const nk = AMB[0]; const rr = lerp(RAIN_AMB[0], nk[1], night), rg = lerp(RAIN_AMB[1], nk[2], night), rb = lerp(RAIN_AMB[2], nk[3] + 4, night);
     r = lerp(r, Math.min(r, rr), wet); g = lerp(g, Math.min(g, rg), wet); bl = lerp(bl, Math.min(bl, rb) + 4, wet);
     if (LOOK) {
       const n = 1 - s.daylight(), t = LOOK._tint, nt = LOOK._ntint;
@@ -622,6 +628,7 @@ export class Renderer {
     const sc = this.scale; g.setTransform(sc * k * flip, 0, sc * k * skew, sc * k, sc * (X - k * flip * f.ox - k * skew * f.oy), sc * (Y - k * f.oy)); g.drawImage(f.canvas, 0, 0);
   }
   drawObjects(g, x0, y0, x1, y1, alpha, dt) {
+    this._openDoors = null;
     const w = this.w, s = this.sim, Z = this.cam.zoom, S = this.S, tm = this.time, sc = this.scale; const k = Z / S;
     this.syncVisitorFrames();
     const pawnsByRow = new Map();
@@ -658,7 +665,8 @@ export class Renderer {
             this.drawSprite(g, f, sx + Z * (0.5 + (hash2(x, y, 9) - 0.5) * 0.25), sy + Z * (0.82 + (hash2(x, y, 10) - 0.5) * 0.2), k * gs, flip, skew);
             g.setTransform(sc, 0, 0, sc, 0, 0); break; }
           case K.BUSH: { const hv = hash2(x, y, 33), ripe = th.berries > 0.6; const c = ripe ? this.bushB[hv > 0.5 ? 1 : 0] : this.bushV[Math.floor(hv * 3)]; const bs = k * (0.85 + hash2(y, x, 34) * 0.3); const fl = hv * 7 % 1 > 0.5 ? -1 : 1; g.save(); g.translate(sx + Z * 0.5, sy + Z * 0.55); g.scale(fl, 1); g.drawImage(c, -c.width * bs * 0.46, -c.height * bs * 0.46, c.width * bs, c.height * bs); g.restore(); break; }
-          case K.BOULDER: { const c = this.boulders[th.variant % 3]; g.drawImage(c, sx + Z * 0.5 - c.width * k * 0.45, sy + Z * 0.55 - c.height * k * 0.52, c.width * k, c.height * k); break; }
+          case K.BOULDER: { const c = this.boulders[(th.variant + th.x * 3 + th.y * 5) % this.boulders.length]; g.drawImage(c, sx + Z * 0.5 - c.width * k * 0.45, sy + Z * 0.55 - c.height * k * 0.52, c.width * k, c.height * k); break; }
+          case K.DOOR: this.drawDoor(g, th, sx, sy, Z, dt); break;
           case K.BED: this.drawBed(g, th, sx, sy, Z); break;
           case K.FIRE: if (th.cook) { drawCookfireBack(g, sx, sy, Z); this.drawFire(g, sx, sy, Z, tm, x, y, dt); drawCookfireFront(g, sx, sy, Z, s.stats.ticks - (th.cooking || -99) < 4); } else this.drawFire(g, sx, sy, Z, tm, x, y, dt); break;
           case K.HEARTH: this.drawHearth(g, th, sx, sy, Z, tm, dt); break;
@@ -670,6 +678,7 @@ export class Renderer {
       const pits = pitsByRow.get(y); if (pits) for (const gr of pits) { const [gx, gy] = this.toScreen(gr.x, gr.y); drawGrave(g, gr, gx, gy, Z, (s.snowCover || 0) > 0.25, false); }
       const bodies = corpsesByRow.get(y); if (bodies) for (const c of bodies) this.drawWorldCorpse(g, c);
       const ps = pawnsByRow.get(y); if (ps) for (const p of ps) this.drawPawn(g, p, alpha);
+      if (this._openDoors) this.drawOpenDoors(g, y);
       const packs = packsByRow.get(y); if (packs) for (const v of packs) this.drawPack(g, v, alpha);
       const cs = critRow.get(y); if (cs) for (const o of cs) this.sound.drawCritter(g, o);
     }
@@ -684,6 +693,104 @@ export class Renderer {
   }
   // v0.11 stone hearth (art/food.md): mouth flames + chimney smoke only while someone cooks; no light pool (Colony
   // Systems: the stove gives no light or warmth), just the mouth's own glow redrawn after the grade (drawEmissive)
+  // v0.17 #6: animated swinging door leaf (render-only, opens smoothly as colonists or visitors walk through)
+  drawDoor(g, th, sx, sy, Z, dt) {
+    const w = this.w, s = this.sim;
+    const isW = (x, y) => { if (!w.inb(x, y)) return false; const t = w.thing(x, y); return !!t && (t.kind === K.WALL || t.kind === K.DOOR); };
+    const horiz = isW(th.x - 1, th.y) || isW(th.x + 1, th.y) || !(isW(th.x, th.y - 1) || isW(th.x, th.y + 1));
+    const dcx = th.x + 0.5, dcy = th.y + 0.5;
+    let want = 0;
+    for (const p of s.pawns) { if (!p.dead && Math.hypot(p.x + 0.5 - dcx, p.y + 0.5 - dcy) < 1.25) { want = 1; break; } }
+    if (!want && s.visitors) {
+      for (const v of s.visitors.list) { if (!v.dead && !v.gone && v.st !== 'dead' && Math.hypot(v.x - dcx, v.y - dcy) < 1.25) { want = 1; break; } }
+    }
+    // First sight of a door snaps to its state; after that it swings over ~0.25 s of real time (render clock, so paused views still settle).
+    const now = this.time; let e = this._doorOpen.get(th.id);
+    if (!e) { e = { v: want, t: now }; this._doorOpen.set(th.id, e); }
+    const step = Math.min(0.1, Math.max(0, now - e.t)) * 4.5; e.t = now;
+    e.v = Math.abs(want - e.v) <= step ? want : e.v + Math.sign(want - e.v) * step;
+    const open = e.v;
+    const OL = 'rgba(24,14,6,0.9)';
+    // plank leaf drawn in its own frame: origin at the hinge, +x toward the free edge, +y across the leaf thickness
+    const leaf = (len, wid, verticalPlanks) => {
+      g.fillStyle = 'rgba(10,8,4,0.35)'; g.fillRect(Z * 0.04, Z * 0.05, len, wid); // drop shadow
+      g.fillStyle = '#3a2412'; g.fillRect(-Z * 0.02, -Z * 0.03, len + Z * 0.04, wid + Z * 0.06); // dark frame
+      const n = 4;
+      for (let k = 0; k < n; k++) {
+        g.fillStyle = k % 2 ? '#B07C44' : '#C8924F';
+        if (verticalPlanks) g.fillRect(k * len / n + len * 0.012, 0, len / n - len * 0.024, wid);
+        else g.fillRect(0, k * wid / n + wid * 0.03, len, wid / n - wid * 0.06);
+      }
+      g.fillStyle = 'rgba(255,226,170,0.28)'; g.fillRect(0, 0, len, Math.max(1, wid * 0.08)); // lit top edge
+      g.fillStyle = '#2b2a27';
+      if (verticalPlanks) { g.fillRect(0, wid * 0.18, len, Math.max(1.5, wid * 0.09)); g.fillRect(0, wid * 0.74, len, Math.max(1.5, wid * 0.09)); }
+      else { g.fillRect(len * 0.18, 0, Math.max(1.5, len * 0.08), wid); g.fillRect(len * 0.74, 0, Math.max(1.5, len * 0.08), wid); }
+      g.fillStyle = '#F0CC78'; g.beginPath(); g.arc(len * 0.84, wid * 0.5, Math.max(1.6, Z * 0.045), 0, 7); g.fill();
+      g.strokeStyle = OL; g.lineWidth = Math.max(1.2, Z * 0.035); g.strokeRect(0, 0, len, wid);
+    };
+    if (horiz) {
+      // doorway opening spans the tile; jambs at both sides
+      const jw = Z * 0.14, x0 = sx + jw, len = Z - 2 * jw;
+      g.fillStyle = '#4a3018'; g.fillRect(sx, sy, jw, Z); g.fillRect(sx + Z - jw, sy, jw, Z);
+      g.fillStyle = 'rgba(232,200,140,0.35)'; g.fillRect(sx, sy, jw, Math.max(1, Z * 0.04)); g.fillRect(sx + Z - jw, sy, jw, Math.max(1, Z * 0.04));
+      if (open < 0.02) {
+        g.save(); g.translate(x0, sy + Z * 0.08); leaf(len, Z * 0.84, true); g.restore();
+      } else {
+        // swings inward (into the room, upward on screen) around the left jamb: seen from above it foreshortens
+        // seen from above, a door swung open stands out from the wall: draw the leaf swung outward (south) beside the
+        // left jamb, angled, so it reads next to whoever is walking through instead of hiding under them
+        // The leaf itself is drawn after the pawns (drawOpenDoors) so the colonist in the doorway doesn't hide it.
+        (this._openDoors ||= []).push([th, sx, sy, Z, open]);
+        // open doorway floor shadow line
+        g.fillStyle = 'rgba(12,8,4,0.25)'; g.fillRect(x0, sy + Z * 0.9, len, Z * 0.08);
+      }
+    } else {
+      const jh = Z * 0.12, y0 = sy + jh, len = Z - 2 * jh;
+      g.fillStyle = '#4a3018'; g.fillRect(sx, sy, Z, jh); g.fillRect(sx, sy + Z - jh, Z, jh);
+      if (open < 0.02) {
+        g.save(); g.translate(sx + Z * 0.3, y0); g.rotate(Math.PI / 2); leaf(len, Z * 0.4, true); g.restore();
+      } else {
+        // open leaf is drawn after the pawns (drawOpenDoors), like the horizontal door
+        (this._openDoors ||= []).push([th, sx, sy, Z, open]);
+      }
+    }
+  }
+  // v0.17 fix: open door leaves, drawn after the pawns of the door's row (and, for a leaf swung south, over the row below)
+  drawOpenDoors(g, y) {
+    const keep = [];
+    for (const [th, sx, sy, Z, open] of this._openDoors) {
+      if (th.y !== y) { keep.push([th, sx, sy, Z, open]); continue; }
+      const w = this.w;
+      const isW = (x, yy) => { if (!w.inb(x, yy)) return false; const t = w.thing(x, yy); return !!t && (t.kind === K.WALL || t.kind === K.DOOR); };
+      const horiz = isW(th.x - 1, th.y) || isW(th.x + 1, th.y) || !(isW(th.x, th.y - 1) || isW(th.x, th.y + 1));
+      const OL = 'rgba(24,14,6,0.9)';
+      const leaf = (len, wid) => {
+        g.fillStyle = 'rgba(10,8,4,0.35)'; g.fillRect(Z * 0.04, Z * 0.05, len, wid);
+        g.fillStyle = '#3a2412'; g.fillRect(-Z * 0.02, -Z * 0.03, len + Z * 0.04, wid + Z * 0.06);
+        const n = 4; for (let k = 0; k < n; k++) { g.fillStyle = k % 2 ? '#B07C44' : '#C8924F'; g.fillRect(0, k * wid / n + wid * 0.03, len, wid / n - wid * 0.06); }
+        g.fillStyle = 'rgba(255,226,170,0.28)'; g.fillRect(0, 0, len, Math.max(1, wid * 0.08));
+        g.fillStyle = '#2b2a27'; g.fillRect(len * 0.18, 0, Math.max(1.5, len * 0.08), wid); g.fillRect(len * 0.74, 0, Math.max(1.5, len * 0.08), wid);
+        g.fillStyle = '#F0CC78'; g.beginPath(); g.arc(len * 0.84, wid * 0.5, Math.max(1.6, Z * 0.045), 0, 7); g.fill();
+        g.strokeStyle = OL; g.lineWidth = Math.max(1.2, Z * 0.035); g.strokeRect(0, 0, len, wid);
+      };
+      if (horiz) {
+        const jw = Z * 0.14, x0 = sx + jw, len = Z - 2 * jw;
+        const ang = open * 1.2, c = Math.cos(ang), sn = Math.sin(ang);
+        g.save(); g.translate(x0, sy + Z * 0.5);
+        g.transform(-c * 0.8, sn * 0.8, 0, 1, 0, 0); // leaf runs left from the hinge, angled down toward the viewer
+        leaf(len, Z * 0.5);
+        g.restore();
+      } else {
+        const jh = Z * 0.12, y0 = sy + jh, len = Z - 2 * jh;
+        const ang = open * 1.2, c = Math.cos(ang), sn = Math.sin(ang);
+        g.save(); g.translate(sx + Z * 0.5, y0);
+        g.transform(0.95, 0.3, 0, 0.8, 0, 0); // leaf runs right (outward) from the hinge, angled slightly down
+        leaf(len, Z * 0.5);
+        g.restore();
+      }
+    }
+    this._openDoors = keep;
+  }
   drawHearth(g, th, sx, sy, Z, tm, dt) {
     const s = this.sim, lit = s.stats.ticks - (th.cooking || -99) < 4;
     this.foodSprite('hearth' + (lit ? 1 : 0), g, sx, sy, Z, 2.1, 1.45, 0.05, 0.35, (cg, x, y) => drawHearth(cg, x, y, Z, 0, { lit: false, food: lit }), () => drawHearth(g, sx, sy, Z, tm, { lit: false, food: lit }));
@@ -714,10 +821,10 @@ export class Renderer {
     let f = null; const fr = sleeper && this.pawnFrames[sleeper.id];
     if (fr) { if (!fr.sleepBed && sleeper.look) fr.sleepBed = lyingFrame(sleeper.look, 'sleep', this.S, { blanket: false }); f = fr.sleepBed || fr.sleep; } // bed paints its own blanket
     // the rolled bag is painted once per (palette, coat, heading, occupied, zoom) into a small canvas; only the sleeper, blanket and z are drawn live
-    const dp = this.scale, Zd = Math.round(Z * dp), coat = own && own.shirt || '', key = pal + '|' + coat + '|' + dir + '|' + (sleeper ? 1 : 0) + '|' + Zd;
+    const dp = this.scale, Zd = Math.round(Z * dp), coat = own && own.shirt || '', fur = th.fur ? 1 : 0, key = pal + '|' + coat + '|' + dir + '|' + (sleeper ? 1 : 0) + '|' + fur + '|' + Zd;
     const bc = this._bedC || (this._bedC = new Map()); let e = bc.get(key);
     if (!e) { if (bc.size > 48) bc.clear(); const pad = Math.ceil(Zd * 0.2), side = Zd + 2 * pad, c = document.createElement('canvas'); c.width = c.height = side;
-      POL.bedroll(c.getContext('2d'), pad, pad, Zd, { dir, pal, occupied: !!sleeper, coat: own && own.shirt, stage: 'base' }); e = { c, pad: pad / dp, side: side / dp }; bc.set(key, e); }
+      POL.bedroll(c.getContext('2d'), pad, pad, Zd, { dir, pal, occupied: !!sleeper, coat: own && own.shirt, fur: !!fur, stage: 'base' }); e = { c, pad: pad / dp, side: side / dp }; bc.set(key, e); }
     g.drawImage(e.c, sx - e.pad, sy - e.pad, e.side, e.side);
     if (sleeper) POL.bedroll(g, sx, sy, Z, { dir, pal, occupied: true, coat: own && own.shirt, sleepFrame: f, S: this.S, time: this.time, pid: sleeper.id, stage: 'top' });
   }
@@ -743,6 +850,7 @@ export class Renderer {
     else if (it.type === 'meal_simple' || it.type === 'stew') { const m = Math.min(4, it.count), f = it.type === 'stew' ? drawStew : drawMealSimple; this.foodSprite(it.type + m, g, cx, cy, Z, 1, 1.2, 0.5, 0.7, (cg, x, y) => f(cg, x, y, Z, m), () => f(g, cx, cy, Z, m)); }
     else if (it.type === 'carcass') drawCarcass(g, this.animalSet('doe'), 'deer', cx, cy, Z, (it.x + it.y) & 1);
     else if (it.type === 'stone') { g.fillStyle = P.stone[1]; g.beginPath(); g.ellipse(cx, cy, Z * 0.22, Z * 0.15, 0.3, 0, 7); g.fill(); g.fillStyle = P.stone[2]; g.beginPath(); g.ellipse(cx - Z * 0.06, cy - Z * 0.04, Z * 0.1, Z * 0.06, 0.3, 0, 7); g.fill(); }
+    else if (it.type === 'hide') { for (let k = 0; k < Math.min(3, it.count); k++) { const yy = cy + Z * (0.08 - k * 0.09); g.fillStyle = '#9C7046'; g.beginPath(); g.roundRect(cx - Z * 0.28, yy - Z * 0.11, Z * 0.56, Z * 0.2, Z * 0.08); g.fill(); g.strokeStyle = 'rgba(42,26,14,0.7)'; g.lineWidth = Math.max(1, Z * 0.025); g.stroke(); g.fillStyle = '#DEC8A2'; g.beginPath(); g.ellipse(cx + Z * 0.22, yy - Z * 0.01, Z * 0.06, Z * 0.085, 0, 0, 7); g.fill(); g.strokeStyle = '#5c3d22'; g.lineWidth = Math.max(1, Z * 0.028); g.beginPath(); g.moveTo(cx - Z * 0.04, yy - Z * 0.11); g.lineTo(cx - Z * 0.04, yy + Z * 0.09); g.stroke(); } }
     else { // basket of berries / potatoes
       g.fillStyle = '#8a6236'; g.beginPath(); g.ellipse(cx, cy + Z * 0.05, Z * 0.27, Z * 0.18, 0, 0, 7); g.fill(); g.strokeStyle = 'rgba(60,40,20,0.6)'; g.lineWidth = 1; g.stroke();
       const col = ITEM_INFO[it.type].color; for (let k = 0; k < 5 + n * 2; k++) { g.fillStyle = k % 3 ? col : '#ffffff22'; g.beginPath(); g.arc(cx + Math.cos(k * 2.4) * Z * 0.16 * ((k % 3) / 2), cy + Math.sin(k * 2.4) * Z * 0.08 - Z * 0.02, Z * (it.type === 'potatoes' ? 0.07 : 0.05), 0, 7); g.fill(); } }
@@ -763,7 +871,7 @@ export class Renderer {
     }
     // visitor ids are strings ('raider3'); a string here makes step NaN and crashes drawImage
     const pid = typeof p.id === 'number' ? p.id : (p.n || 0);
-    if (p.asleep) { const th = this.w.thing(p.tx, p.ty); if (th && th.kind === K.BED) return; const f = fr.sleep, k = Z / S; g.drawImage(f, cx - f.width * k / 2, cy - f.height * k / 2, f.width * k, f.height * k); const zz = (this.time * 0.6 + pid * 0.3) % 1; g.fillStyle = `rgba(230,240,255,${1 - zz})`; g.font = `700 ${Math.round(Z * 0.28)}px system-ui`; g.fillText('z', cx + Z * 0.2 + zz * Z * 0.15, cy - Z * 0.25 - zz * Z * 0.35); return; }
+    if (p.asleep) { const th = this.w.thing(p.tx, p.ty); if (th && th.kind === K.BED) return; const f = fr.sleep, k = Math.max(Z, 30) / S; g.drawImage(f, cx - f.width * k / 2, cy - f.height * k / 2, f.width * k, f.height * k); const zz = (this.time * 0.6 + pid * 0.3) % 1; g.fillStyle = `rgba(230,240,255,${1 - zz})`; g.font = `700 ${Math.round(Z * 0.28)}px system-ui`; g.fillText('z', cx + Z * 0.2 + zz * Z * 0.15, cy - Z * 0.25 - zz * Z * 0.35); return; }
     const moving = p.moving > 0; const step = moving ? (Math.floor(this.time * 7 + pid) % 2) + 1 : 0; const bob = moving ? Math.abs(Math.sin(this.time * 14 + pid)) * Z * 0.03 : 0;
     const k = Math.max(Z, 30) / S; const idle = !moving && !p.workAnim && this.vision.enabled ? this.vision.idleDir(p) : null; const f = fr[idle || p.dir || 'S'][step]; if (!f) return;
     const fogD = this.sim.fogD();
@@ -986,19 +1094,38 @@ export class Renderer {
     let door = null; if (n) door = w.things.find(t => t.alive && t.kind === K.DOOR) || null;
     this._room = n ? { cx: sx / n + 0.5, cy: sy / n + 0.5, r: Math.max(2.5, Math.sqrt(n) * 1.1), door } : null; this._roomV = w.things.length + ':' + w.dirtyStamp; return this._room;
   }
+  clipOutRoofs(g) {
+    // v0.17 #2: exclude roofed interiors from rain & snowfall. The hole path is traced CCW, opposite to g.rect's CW outer rect.
+    const regs = this.roofRegions(); if (!regs.length) return false;
+    // Each roof is clipped out on its own (outer rect + one CCW hole, clip 'nonzero'). Clips intersect, so the result is
+    // the screen minus the UNION of the roof rects: roofs that overlap or touch stay excluded. Putting every hole in one
+    // path would let two overlapping CCW holes wind to -1 and paint precipitation back into the overlap.
+    const k = this.cam.zoom / 32; let n = 0;
+    g.save();
+    for (const r of regs) {
+      const [sx, sy] = this.toScreen(r.x, r.y), w2 = (r.full.width - 12) * k, h2 = (r.full.height - 14) * k;
+      if (sx > this.vw || sy > this.vh || sx + w2 < 0 || sy + h2 < 0) continue;
+      g.beginPath(); g.rect(0, 0, this.vw, this.vh);
+      g.moveTo(sx, sy); g.lineTo(sx, sy + h2); g.lineTo(sx + w2, sy + h2); g.lineTo(sx + w2, sy); g.closePath();
+      g.clip('nonzero'); n++;
+    }
+    if (n) { this._roofClipN = n; return true; }
+    g.restore(); return false;
+  }
   drawRain(g, dt) {
     const s = this.sim;
-    if (s.snowing && LOOK) { drawSnowfall(this, g, dt, Math.min(1, s.weather.rain), FLAKE_HEX, FAR_FLAKE_HEX, this.ambient()); return; }
+    if (s.snowing && LOOK) {
+      const clipped = this.clipOutRoofs(g);
+      drawSnowfall(this, g, dt, Math.min(1, s.weather.rain), FLAKE_HEX, FAR_FLAKE_HEX, this.ambient());
+      if (clipped) g.restore();
+      return;
+    }
     const R = s.weather.rain; const area = this.vw * this.vh;
     const tN = Math.floor(R * Math.min(260, area / 2200)), tF = Math.floor(R * Math.min(320, area / 1800));
     const fill = (arr, t) => { while (arr.length < t) arr.push({ x: Math.random() * this.vw, y: Math.random() * this.vh, v: 0.85 + Math.random() * 0.3 }); if (arr.length > t) arr.length = t; };
     fill(this.rain, tN); fill(this.rainFar, tF); if (!tN && !tF) return;
     const wx = s.wind * 0.22;
-    // sheltered: no streaks or splashes over roofed buildings (cut-away included). One even-odd clip of a few rects.
-    const regs = this.roofRegions(); let clipped = false;
-    if (regs.length) { const k = this.cam.zoom / 32; g.save(); g.beginPath(); g.rect(0, 0, this.vw, this.vh); let any = false;
-      for (const r of regs) { const [sx, sy] = this.toScreen(r.x, r.y), w2 = (r.full.width - 12) * k, h2 = (r.full.height - 14) * k; if (sx > this.vw || sy > this.vh || sx + w2 < 0 || sy + h2 < 0) continue; g.rect(sx, sy, w2, h2); any = true; }
-      if (any) { g.clip('evenodd'); clipped = true; } else g.restore(); }
+    const clipped = this.clipOutRoofs(g);
     const layer = (arr, speed, len, alpha, lw, splash) => {
       g.strokeStyle = `rgba(200,214,226,${alpha})`; g.lineWidth = lw; g.beginPath();
       for (const d of arr) { d.y += speed * d.v * dt; d.x += speed * wx * d.v * dt; if (d.y > this.vh) { d.y -= this.vh + 20; d.x = Math.random() * this.vw; if (splash && this.splash.length < 40) this.splash.push({ x: Math.random() * this.vw, y: Math.random() * this.vh, t: 0 }); } if (d.x > this.vw) d.x -= this.vw; g.moveTo(d.x, d.y); g.lineTo(d.x - wx * len, d.y - len); }
@@ -1139,12 +1266,13 @@ export class Renderer {
         g.fillStyle = '#C8553D'; g.beginPath(); g.roundRect(sx - tw / 2 - pad, ly - fs + 2, tw + pad * 2, h, 4); g.fill();
         g.fillStyle = '#F2EBDD'; g.fillText('Raider', sx, ly);
       } else {
-        const name = (v.name || 'Visitor').split(' ')[0], gr = fs * 0.3;
-        const gx = sx - g.measureText(name).width / 2 - gr * 2.2;
+        const name = (v.name || 'Visitor').split(' ')[0], gr = fs * 0.3, tw = g.measureText(name).width, pad = 5;
+        const gx = sx - tw / 2 - gr * 1.4, pw = tw + gr * 2.6 + pad * 2, px0 = sx - pw / 2;
+        g.fillStyle = 'rgba(18,22,20,0.62)'; g.beginPath(); g.roundRect(px0, ly - fs + 2, pw, fs + 4, 4); g.fill();
         g.fillStyle = M.ring;
         if (M.glyph === 'diamond') { g.beginPath(); g.moveTo(gx, ly - fs * 0.55); g.lineTo(gx + gr, ly - fs * 0.2); g.lineTo(gx, ly + fs * 0.15); g.lineTo(gx - gr, ly - fs * 0.2); g.closePath(); g.fill(); }
-        else { g.lineWidth = Math.max(1.2, Z * 0.03); g.beginPath(); g.arc(gx, ly - fs * 0.2, gr, 0, 7); g.stroke(); }
-        g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillText(name, sx + 1, ly + 1); g.fillStyle = '#F2EBDD'; g.fillText(name, sx, ly);
+        else { g.strokeStyle = M.ring; g.lineWidth = Math.max(1.2, Z * 0.03); g.beginPath(); g.arc(gx, ly - fs * 0.2, gr, 0, 7); g.stroke(); }
+        g.fillStyle = '#F2EBDD'; g.fillText(name, sx + gr * 1.1, ly);
       }
       g.textAlign = 'start';
     }

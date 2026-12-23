@@ -188,6 +188,23 @@ body.log-open #log { display:none; }
 #trade-msg { margin:0 0 8px; font-size:12px; color:var(--dim); min-height:1.2em; }
 #trade-ok { display:block; width:100%; min-height:48px; border:0; border-radius:14px; background:#C7862A; color:#2A1A08; font-weight:700; font-size:16px; }
 #trade-ok:disabled { background:rgba(255,255,255,0.12); color:var(--dim); }
+#work { position:absolute; left:8px; right:8px; bottom:calc(76px + env(safe-area-inset-bottom)); max-width:412px; margin:0 auto; max-height:min(74vh, 580px); overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:12px 12px 14px; z-index:9; pointer-events:auto; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+#work header { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+#work header b { font-size:16px; }
+#work .px { width:44px; height:44px; border:0; border-radius:12px; background:rgba(255,255,255,0.08); color:var(--ink); font-size:18px; }
+#work .sub { color:var(--dim); font-size:12px; margin:6px 0 8px; }
+#work-tabs { display:flex; gap:6px; overflow-x:auto; padding-bottom:2px; }
+#work-tabs button { flex:0 0 auto; min-height:44px; padding:0 14px; border-radius:12px; border:1px solid var(--line); background:rgba(255,255,255,0.06); color:var(--ink); font-weight:600; font-size:14px; }
+#work-tabs button.on { background:rgba(224,166,70,0.22); border-color:#E0A646; color:#FFF2C2; }
+#work-list { display:flex; flex-direction:column; gap:6px; }
+.wk-row { display:flex; align-items:center; gap:8px; min-height:48px; padding:3px 4px; border-radius:12px; background:rgba(255,255,255,0.04); }
+.wk-row.off { opacity:0.52; }
+.wk-tog { min-width:52px; height:44px; border:1px solid var(--line); border-radius:10px; background:rgba(224,166,70,0.22); border-color:#E0A646; color:#FFF2C2; font-weight:700; font-size:15px; }
+.wk-row.off .wk-tog { background:rgba(255,255,255,0.06); border-color:var(--line); color:var(--dim); font-weight:600; font-size:13px; }
+.wk-lbl { flex:1; font-size:15px; font-weight:600; display:flex; align-items:center; gap:8px; }
+.wk-lbl i { font-style:normal; font-size:17px; }
+.wk-mv { width:44px; height:44px; border:0; border-radius:10px; background:rgba(255,255,255,0.09); color:var(--ink); font-size:15px; font-weight:700; }
+.wk-mv:disabled { opacity:0.25; }
 .letter-acts { display:flex; gap:8px; margin-top:8px; }
 .letter-acts button { flex:1; min-height:40px; border:0; border-radius:10px; background:#7FB069; color:#14200E; font-weight:700; font-size:13px; }
 .letter-acts button.no { background:rgba(255,255,255,0.1); color:var(--ink); }
