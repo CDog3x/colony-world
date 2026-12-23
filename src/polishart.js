@@ -245,3 +245,39 @@ export function drawChest(g, sx, sy, Z, hasItem) {
   g.fillStyle = 'rgba(255,234,188,0.34)'; g.fillRect(cx + Z * 0.05, cy + Z * 0.02, cw - Z * 0.1, Math.max(1.2, Z * 0.04));
   g.strokeStyle = OL; g.lineWidth = lw; g.beginPath(); g.roundRect(cx, cy, cw, ch, Z * 0.07); g.stroke();
 }
+
+// ---- v0.19 #3: Buildable wooden lantern post (glows warmly at dusk and night) ----
+export function drawLantern(g, sx, sy, Z, lit, tm) {
+  const OL = 'rgba(26,18,10,0.9)', lw = Math.max(1.1, Z * 0.03);
+  const cx = sx + Z * 0.5, baseY = sy + Z * 0.82;
+  // Ground shadow
+  g.fillStyle = 'rgba(14,20,10,0.38)'; g.beginPath(); g.ellipse(cx + Z * 0.04, baseY + Z * 0.02, Z * 0.22, Z * 0.09, 0, 0, 7); g.fill();
+  // Stone collar at base
+  g.fillStyle = '#7e7d76'; g.beginPath(); g.ellipse(cx, baseY, Z * 0.14, Z * 0.07, 0, 0, 7); g.fill();
+  // Timber post
+  const pw = Math.max(2.5, Z * 0.11), ph = Z * 0.68;
+  g.fillStyle = '#6c4826'; g.fillRect(cx - pw * 0.5, baseY - ph, pw, ph);
+  g.fillStyle = '#9a6e3e'; g.fillRect(cx - pw * 0.5, baseY - ph, pw * 0.42, ph);
+  g.strokeStyle = OL; g.lineWidth = lw; g.strokeRect(cx - pw * 0.5, baseY - ph, pw, ph);
+  // Iron bracket arm extending right
+  const topY = baseY - ph + Z * 0.05;
+  g.strokeStyle = '#36383c'; g.lineWidth = Math.max(1.6, Z * 0.045); g.lineCap = 'round';
+  g.beginPath(); g.moveTo(cx, topY); g.lineTo(cx + Z * 0.22, topY); g.lineTo(cx + Z * 0.22, topY + Z * 0.08); g.stroke();
+  // Hanging lantern housing
+  const lx = cx + Z * 0.22, ly = topY + Z * 0.18, lw2 = Z * 0.22, lh2 = Z * 0.24;
+  if (lit) {
+    const fl = 0.88 + 0.12 * Math.sin(tm * 9 + sx);
+    g.fillStyle = `rgba(255,196,92,${0.32 * fl})`; g.beginPath(); g.arc(lx, ly, Z * 0.28 * fl, 0, 7); g.fill();
+  }
+  g.fillStyle = lit ? '#ffe694' : '#96a8b0';
+  g.beginPath(); g.roundRect(lx - lw2 * 0.5, ly - lh2 * 0.5, lw2, lh2, Z * 0.04); g.fill();
+  if (lit) {
+    g.fillStyle = '#fff9d6'; g.beginPath(); g.arc(lx, ly, lw2 * 0.28, 0, 7); g.fill();
+  }
+  // Brass cap & base + outline
+  g.fillStyle = '#483828';
+  g.fillRect(lx - lw2 * 0.62, ly - lh2 * 0.5 - Z * 0.04, lw2 * 1.24, Z * 0.05);
+  g.fillRect(lx - lw2 * 0.56, ly + lh2 * 0.5 - Z * 0.01, lw2 * 1.12, Z * 0.04);
+  g.strokeStyle = OL; g.lineWidth = Math.max(1, lw * 0.85);
+  g.beginPath(); g.roundRect(lx - lw2 * 0.5, ly - lh2 * 0.5, lw2, lh2, Z * 0.04); g.stroke();
+}

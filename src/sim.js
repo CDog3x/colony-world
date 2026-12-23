@@ -127,6 +127,7 @@ export class Sim {
     this.firstSnowYear = y; this.firstSnowOn = true;
     let ripe = 0;
     for (const t of this.world.things) if (t.alive && t.kind === K.BUSH && t.berries > 0) { if (t.berries >= 0.3) ripe++; t.berries = 0; }
+    for (const t of this.world.things) if (t.alive && t.kind === K.HERB) t.growth = Math.min(t.growth ?? 1, 0.2);
     if (ripe) this.log('The last berries are gone under the snow.', 'season');
     for (const p of this.pawns) if (!p.asleep) this.addThought(p, 'firstsnow', 'First snow', 3, 720);
     this.log('The first snow of the year.', 'season');
@@ -158,7 +159,7 @@ export class Sim {
         if (temp < -1) { t.health = Math.max(0, t.health - 0.08 * PLANT_SLICES * MPT / 60); if (t.health <= 0) { this.world.removeThing(t); this.log('A potato plant froze and died.', 'cold'); } continue; }
         const fert = TERRAIN_INFO[this.world.terrain[this.world.idx(t.x, t.y)]].fertile;
         t.growth = Math.min(1, t.growth + tf * lf * fert * moist * v.crop / (1.7 * 24));
-      } else if (t.kind === K.BUSH) { t.berries = Math.min(1, t.berries + tf * lf * moist * v.berry / (2 * 24)); }
+      } else if (t.kind === K.BUSH) { t.berries = Math.min(1, t.berries + tf * lf * moist * v.berry / (2 * 24)); } else if (t.kind === K.HERB) { t.growth = Math.min(1, (t.growth ?? 1) + tf * lf * moist / (2.5 * 24)); }
       else if (t.kind === K.TREE) { t.growth = Math.min(1, t.growth + tf * lf * v.tree / (20 * 24)); }
       else if (t.kind === K.FIRE) { t.fuel = 1; }
     }
@@ -262,6 +263,34 @@ export class Sim {
     w.takeItem(hides[0], 1); th.fur = 1; w.markDirty(th.x, th.y);
     this.log('Lined a bedroll with deer hide.', 'build'); return true;
   }
+  // v0.19 #5: craft a warm fur cloak from 2 deer hides (winter gear: lowers cold/freeze thresholds + +2 thought in chilly weather)
+  craftFurCloak(p) {
+    if (!p || p.dead || p.cloak) return false;
+    const w = this.world;
+    const hides = w.items.filter(it => it.alive && it.type === ITEM.HIDE && it.count > 0);
+    const total = hides.reduce((sum, it) => sum + it.count, 0);
+    if (total < 2) return false;
+    hides.sort((a, b) => (w.zone[w.idx(b.x, b.y)] === 1 ? 1 : 0) - (w.zone[w.idx(a.x, a.y)] === 1 ? 1 : 0));
+    let need = 2;
+    for (const it of hides) { const take = Math.min(need, it.count); w.takeItem(it, take); need -= take; if (need <= 0) break; }
+    p.cloak = true;
+    this.log(p.name.split(' ')[0] + ' crafted a warm fur cloak from deer hides.', 'build');
+    return true;
+  }
+  // v0.19 #6: bind 2 wild herbs into a healing poultice
+  craftPoultice(p) {
+    if (!p || p.dead) return false;
+    const w = this.world;
+    const herbs = w.items.filter(it => it.alive && it.type === ITEM.HERB && it.count > 0);
+    const total = herbs.reduce((sum, it) => sum + it.count, 0);
+    if (total < 2) return false;
+    herbs.sort((a, b) => (w.zone[w.idx(b.x, b.y)] === 1 ? 1 : 0) - (w.zone[w.idx(a.x, a.y)] === 1 ? 1 : 0));
+    let need = 2;
+    for (const it of herbs) { const take = Math.min(need, it.count); w.takeItem(it, take); need -= take; if (need <= 0) break; }
+    w.addItem(ITEM.POULTICE, p.tx, p.ty, 1);
+    this.log(p.name.split(' ')[0] + ' bound wild herbs into a healing poultice.', 'build');
+    return true;
+  }
   // v0.11 alert cards (render: notice.js reads cards past its cardSeq): a carcass waiting with no butcher spot, once
   // per stretch; it clears when there's a spot (built or planned) or no carcass left
   card(kind, title, body, x, y) { (this.cards ||= []).push({ kind, title, body, x, y, m: this.minute }); if (this.cards.length > 10) this.cards.shift(); this.cardSeq = (this.cardSeq || 0) + 1; }
@@ -295,8 +324,9 @@ export class Sim {
     const temp = this.tempAt(p.tx, p.ty);
     const coldAt = p.cloak ? 3 : 6, freezeAt = p.cloak ? -8 : -5;
     st(temp < coldAt, 'cold', temp < freezeAt ? 'Freezing' : 'Cold', temp < freezeAt ? -12 : -5);
+    st(p.cloak && temp < 10, 'furcloak', 'Warm fur cloak', 2);
     st(temp > 33, 'hot', 'Too hot', -5);
-    const nature = w.countNear(p.tx, p.ty, 3, (x, y) => { const t = w.thing(x, y); return (t && (t.kind === K.TREE || t.kind === K.BUSH)) || w.decor[w.idx(x, y)] > 0; });
+    const nature = w.countNear(p.tx, p.ty, 3, (x, y) => { const t = w.thing(x, y); return (t && (t.kind === K.TREE || t.kind === K.BUSH || t.kind === K.HERB)) || w.decor[w.idx(x, y)] > 0; });
     st(nature >= 6 && !indoor, 'scenery', 'Lush surroundings', 3);
     st(indoor, 'shelter', 'Under a roof', 2);
     const fireNear = this.fires.some(f => Math.hypot(f.x - p.tx, f.y - p.ty) < 3.5);
@@ -573,6 +603,7 @@ export class Sim {
     if (th && th.kind === K.TREE) return this.startJob(p, 'Chopping wood (ordered)', { k: 'chop', t: th.id });
     if (th && th.kind === K.BP) return this.startJob(p, 'Building (ordered)', { k: 'build', t: th.id });
     if (th && th.kind === K.BUSH && th.berries > 0.3 && this.forageOk()) return this.startJob(p, 'Foraging (ordered)', { k: 'forage', t: th.id, eat: false });
+    if (th && th.kind === K.HERB && (th.growth ?? 1) > 0.3 && this.forageOk()) return this.startJob(p, 'Gathering herbs (ordered)', { k: 'forage', t: th.id, eat: false });
     if (th && th.kind === K.CROP && th.growth >= 1) return this.startJob(p, 'Harvesting (ordered)', { k: 'harvest', t: th.id });
     return this.startJob(p, 'Moving', { k: 'goto', x: x, y: y });
   }
@@ -623,7 +654,7 @@ const WORK = {
   },
   forage(p) {
     if (!this.forageOk()) return false;
-    const w = this.world; const t = this.nearest(p, w.things.filter(c => c.alive && c.kind === K.BUSH && c.berries >= 0.8 && w.desig[w.idx(c.x, c.y)] === 3), o => 't' + o.id);
+    const w = this.world; const t = this.nearest(p, w.things.filter(c => c.alive && w.desig[w.idx(c.x, c.y)] === 3 && ((c.kind === K.BUSH && c.berries >= 0.8) || (c.kind === K.HERB && (c.growth ?? 1) >= 0.65))), o => 't' + o.id);
     return t ? this.startJob(p, 'Foraging berries', { k: 'forage', t: t.id, eat: false }) : false;
   },
   mine(p) {
@@ -936,9 +967,16 @@ function* jobForage(sim, p, st) {
   if (st.ph === 0) { if (!sim.reserve('t' + bush.id, p)) return; step(st); }
   if (st.ph === 1) { if (!(yield* goTo(sim, p, adj(bush.x, bush.y), bush.x, bush.y, st)) || !bush.alive) return; face(p, bush.x, bush.y); step(st); }
   yield* work(sim, p, 50, 'pick', null, st);
-  const n = Math.round(bush.berries * 9 * p.skills.plantYield); bush.berries = 0;
-  if (st.eat) { p.food = Math.min(1, p.food + n * ITEM_INFO.berries.food * 0.5); sim.foodThought(p, ITEM.BERRY); n > 4 && sim.world.addItem(ITEM.BERRY, p.tx, p.ty, n - 4); }
-  else sim.world.addItem(ITEM.BERRY, p.tx, p.ty, n);
+  if (bush.kind === K.HERB) {
+    const n = Math.max(1, Math.round((bush.growth ?? 1) * 4 * p.skills.plantYield));
+    bush.growth = 0.05;
+    sim.world.desig[sim.world.idx(bush.x, bush.y)] = 0;
+    sim.world.addItem(ITEM.HERB, p.tx, p.ty, n);
+  } else {
+    const n = Math.round(bush.berries * 9 * p.skills.plantYield); bush.berries = 0;
+    if (st.eat) { p.food = Math.min(1, p.food + n * ITEM_INFO.berries.food * 0.5); sim.foodThought(p, ITEM.BERRY); n > 4 && sim.world.addItem(ITEM.BERRY, p.tx, p.ty, n - 4); }
+    else sim.world.addItem(ITEM.BERRY, p.tx, p.ty, n);
+  }
 }
 function* jobSow(sim, p, st) {
   const w = sim.world, c = st.c;

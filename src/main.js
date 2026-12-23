@@ -155,7 +155,7 @@ if (audioBtn) audioBtn.onclick = ev => { ev.stopPropagation(); audio.unlock(); a
 document.addEventListener('pointerdown', ev => {
   if (ev.target.closest('#hud button, #toolbar button, #panel button, #trade button, #work button, #lost-screen button, #menu button, #letters button')) audio.ui('tap');
 }, true);
-const HINTS = { select: 'Tap a colonist, then tap the map to send them. Drag to pan, pinch to zoom.', chop: 'Drag over trees to mark them for chopping.', forage: 'Drag over berry bushes to forage them.', mine: 'Drag over granite to mine it.', grow: 'Drag to lay out a potato field.', stock: 'Drag to make a stockpile.', wall: 'Drag a rectangle: wooden walls go on its outline.', hunt: 'Tap a deer to mark its herd for hunting. Tap it again to call the hunt off.', fish: 'Drag over shallow river water or riverbank tiles to fish there.', shelter: 'Tap to place a 6×5 hut with a door and three bedrolls.', bed: 'Tap to place a bedroll.', butcher: 'Tap to place a butcher spot (2 tiles, 15 wood). Hunters\' carcasses are cut into raw meat there.', hearth: 'Tap to place a stone hearth (2 tiles, 20 wood + 20 granite). It cooks faster than a campfire, but only under a roof.', table: 'Tap to place a wooden table with stools (2 tiles, 8 wood). Colonists enjoy eating at a table.', chest: 'Tap to place a storage chest (6 wood). Keeps stored food fresher.', cancel: 'Drag to clear orders, zones and blueprints.', grave: 'Drag to mark a Graveyard. Colonists bury the dead here.' };
+const HINTS = { select: 'Tap a colonist, then tap the map to send them. Drag to pan, pinch to zoom.', chop: 'Drag over trees to mark them for chopping.', forage: 'Drag over berry bushes or wild herbs to forage them.', mine: 'Drag over granite to mine it.', grow: 'Drag to lay out a potato field.', stock: 'Drag to make a stockpile.', wall: 'Drag a rectangle: wooden walls go on its outline.', hunt: 'Tap a deer to mark its herd for hunting. Tap it again to call the hunt off.', fish: 'Drag over shallow river water or riverbank tiles to fish there.', shelter: 'Tap to place a 6×5 hut with a door and three bedrolls.', bed: 'Tap to place a bedroll.', torch: 'Tap to place a wooden lantern post (3 wood). Glows warmly at night.', butcher: 'Tap to place a butcher spot (2 tiles, 15 wood). Hunters\' carcasses are cut into raw meat there.', hearth: 'Tap to place a stone hearth (2 tiles, 20 wood + 20 granite). It cooks faster than a campfire, but only under a roof.', table: 'Tap to place a wooden table with stools (2 tiles, 8 wood). Colonists enjoy eating at a table.', chest: 'Tap to place a storage chest (6 wood). Keeps stored food fresher.', cancel: 'Drag to clear orders, zones and blueprints.', grave: 'Drag to mark a Graveyard. Colonists bury the dead here.' };
 document.querySelectorAll('#toolbar button:not([data-tool=colony]):not([data-tool=work])').forEach(b => b.onclick = () => { R.tool = b.dataset.tool; document.querySelectorAll('#toolbar button').forEach(x => x.classList.toggle('on', x === b)); hint(HINTS[R.tool]); });
 let hintT; function hint(t) { const h = $('hint'); h.textContent = t; h.classList.add('show'); clearTimeout(hintT); hintT = setTimeout(() => h.classList.remove('show'), 2600); }
 
@@ -334,17 +334,24 @@ function updateHUD() {
     // v0.8 colonist panel: race, traits, skills with level + XP progress, then needs
     const sk = SKILL_KEYS.map(k => { const s = p.sk[k], pr = s.lvl >= MAX_LEVEL ? 1 : s.xp / xpNeed(s.lvl); return `<div class="skr"><span class="ic">${SKILLS[k].icon}</span><span class="nm">${SKILLS[k].label}</span><b>${s.lvl}</b><div class="lv"><i style="width:${s.lvl * 10}%"></i></div><div class="xp" title="XP to next level"><i style="width:${(pr * 100).toFixed(0)}%"></i></div></div>`; }).join('');
     const tr = (p.traits || []).map(t => `<span class="tchip" title="${TRAITS[t].desc}">${TRAITS[t].name}</span>`).join('');
+    const cloakChip = p.cloak ? `<span class="tchip" title="Lowers cold threshold and adds +2 mood in chilly weather">🧥 Fur cloak</span>` : '';
+    const totalHides = sim.world.items.reduce((sum, q) => sum + (q.alive && q.type === 'hide' ? q.count : 0), 0);
+    const cloakBtn = !p.cloak && totalHides >= 2 ? `<button type="button" id="panel-cloak" class="mn-btn" style="margin-top:8px;width:100%">🧥 Craft fur cloak (2 hides)</button>` : '';
+    const totalHerbs = sim.world.items.reduce((sum, q) => sum + (q.alive && q.type === 'herbs' ? q.count : 0), 0);
+    const poulticeBtn = totalHerbs >= 2 ? `<button type="button" id="panel-poultice" class="mn-btn" style="margin-top:8px;width:100%">🌿 Craft poultice (2 herbs)</button>` : '';
     const rescueBtn = p.downed ? `<button type="button" id="panel-rescue" class="mn-btn" style="margin-top:8px;width:100%">Rescue now</button>` : '';
     const workBtn = `<button type="button" id="panel-work" class="mn-btn" style="margin-top:8px;width:100%">Work priorities</button>`;
-    panel.innerHTML = `<button class="px" aria-label="Close">✕</button><h3>${p.name}</h3><div class="chips"><span class="rchip" title="${RACES[p.race].short}">${RACES[p.race].name}</span>${tr}</div><div class="sub">${p.downed ? clockJobText(p) : p.jobName}${p.carry ? (p.carry.type === 'corpse' ? ' · carrying a body' : p.carry.type === 'person' ? ' · carrying someone' : (ITEM_INFO[p.carry.type] ? ' · carrying ' + p.carry.count + ' ' + ITEM_INFO[p.carry.type].name.toLowerCase() : '')) : ''} · feels ${sim.tempAt(p.tx, p.ty).toFixed(0)}°C${p.health < 1 ? ' · health ' + Math.round(p.health * 100) + '%' : ''}</div>` +
-      `<div class="skills">${sk}</div><div class="needs2">` + nb('Mood', p.mood, moodCol(p.mood)) + nb('Food', p.food, '#d9a85a') + nb('Rest', p.rest, '#7fa8d9') + nb('Fun', p.joy, '#c89be0') + `</div><div class="thoughts">${th}</div>` + workBtn + rescueBtn;
+    panel.innerHTML = `<button class="px" aria-label="Close">✕</button><h3>${p.name}</h3><div class="chips"><span class="rchip" title="${RACES[p.race].short}">${RACES[p.race].name}</span>${tr}${cloakChip}</div><div class="sub">${p.downed ? clockJobText(p) : p.jobName}${p.carry ? (p.carry.type === 'corpse' ? ' · carrying a body' : p.carry.type === 'person' ? ' · carrying someone' : (ITEM_INFO[p.carry.type] ? ' · carrying ' + p.carry.count + ' ' + ITEM_INFO[p.carry.type].name.toLowerCase() : '')) : ''} · feels ${sim.tempAt(p.tx, p.ty).toFixed(0)}°C${p.health < 1 ? ' · health ' + Math.round(p.health * 100) + '%' : ''}</div>` +
+      `<div class="skills">${sk}</div><div class="needs2">` + nb('Mood', p.mood, moodCol(p.mood)) + nb('Food', p.food, '#d9a85a') + nb('Rest', p.rest, '#7fa8d9') + nb('Fun', p.joy, '#c89be0') + `</div><div class="thoughts">${th}</div>` + cloakBtn + poulticeBtn + workBtn + rescueBtn;
     panel.classList.remove('hidden');
+    const cb = panel.querySelector('#panel-cloak'); if (cb) cb.onclick = ev => { ev.stopPropagation(); if (sim.craftFurCloak(p)) hint(p.name.split(' ')[0] + ' put on a warm fur cloak.'); updateHUD(); };
+    const pb = panel.querySelector('#panel-poultice'); if (pb) pb.onclick = ev => { ev.stopPropagation(); if (sim.craftPoultice(p)) hint(p.name.split(' ')[0] + ' bound a healing poultice.'); updateHUD(); };
     const wb = panel.querySelector('#panel-work'); if (wb) wb.onclick = ev => { ev.stopPropagation(); openWork(p); };
     const rb = panel.querySelector('#panel-rescue'); if (rb) rb.onclick = ev => { ev.stopPropagation(); if (sim.rescueNow(p)) hint('Someone is on the way.'); else hint('No one can go right now.'); updateHUD(); };
   } else if (R.selTile) {
     const { x, y } = R.selTile, w = sim.world, i = w.idx(x, y), th = w.thing(x, y), it = w.item(x, y);
     let s = `<h3>${TERRAIN_INFO[w.terrain[i]].name}</h3><div class="sub">${x}, ${y} · ${sim.tempAt(x, y).toFixed(0)}°C${w.roof[i] ? ' · roofed' : ''}${w.zone[i] === 1 ? ' · stockpile' : w.zone[i] === 2 ? ' · potato field' : w.zone[i] === 3 ? ' · graveyard' : ''}</div>`;
-    if (th) s += `<div>${th.kind === K.TREE ? ['Oak', 'Pine', 'Birch'][th.variant] + ' tree · ' + (th.growth * 100 | 0) + '% grown' : th.kind === K.BUSH ? 'Berry bush · berries ' + (th.berries * 100 | 0) + '%' : th.kind === K.CROP ? 'Potato plant · ' + (th.growth * 100 | 0) + '% grown' + (th.health < 1 ? ' · health ' + (th.health * 100 | 0) + '%' : '') : th.kind === K.BP ? 'Blueprint: ' + BUILD[th.build].name + ' · wood ' + th.have + '/' + th.need + (th.needS ? ' · granite ' + th.haveS + '/' + th.needS : '') : th.kind === K.BUTCHER ? 'Butcher spot' : th.kind === K.HEARTH ? 'Stone hearth' + (w.roof[w.idx(th.x, th.y)] ? ' · cooks ×1.3' : ' · needs a roof to cook') : th.kind === K.FIRE ? 'Campfire' + (th.cook ? ' · cook spot' : '') : th.kind === K.TABLE ? 'Table & stools · +3 mood when eating' : th.kind === K.CHEST ? 'Storage chest · slows spoilage' : th.kind === K.GRAVE ? 'Grave of ' + (th.name || 'the dead') : (th.kind === K.BED ? (th.fur ? 'Fur-lined bedroll · rest ×1.25' : 'Bedroll') : ['', '', '', 'Boulder', 'Wood wall', 'Door', 'Bedroll', 'Campfire'][th.kind])}</div>`;
+    if (th) s += `<div>${th.kind === K.TREE ? ['Oak', 'Pine', 'Birch'][th.variant] + ' tree · ' + (th.growth * 100 | 0) + '% grown' : th.kind === K.BUSH ? 'Berry bush · berries ' + (th.berries * 100 | 0) + '%' : th.kind === K.CROP ? 'Potato plant · ' + (th.growth * 100 | 0) + '% grown' + (th.health < 1 ? ' · health ' + (th.health * 100 | 0) + '%' : '') : th.kind === K.BP ? 'Blueprint: ' + BUILD[th.build].name + ' · wood ' + th.have + '/' + th.need + (th.needS ? ' · granite ' + th.haveS + '/' + th.needS : '') : th.kind === K.BUTCHER ? 'Butcher spot' : th.kind === K.HEARTH ? 'Stone hearth' + (w.roof[w.idx(th.x, th.y)] ? ' · cooks ×1.3' : ' · needs a roof to cook') : th.kind === K.FIRE ? 'Campfire' + (th.cook ? ' · cook spot' : '') : th.kind === K.TABLE ? 'Table & stools · +3 mood when eating' : th.kind === K.CHEST ? 'Storage chest · slows spoilage' : th.kind === K.TORCH ? 'Lantern post · glows at night' : th.kind === K.HERB ? 'Wild herbs · ' + (((th.growth ?? 1) * 100) | 0) + '% grown (forage for poultices)' : th.kind === K.GRAVE ? 'Grave of ' + (th.name || 'the dead') : (th.kind === K.BED ? (th.fur ? 'Fur-lined bedroll · rest ×1.25' : 'Bedroll') : ['', '', '', 'Boulder', 'Wood wall', 'Door', 'Bedroll', 'Campfire'][th.kind])}</div>`;
     if (it) s += `<div>${it.count} × ${ITEM_INFO[it.type].name}${it.fresh != null ? ` · ${it.fresh < 0.25 ? 'going off' : 'fresh'} ${Math.round(it.fresh * 100)}%` : ''}</div>`;
     const body = (sim.corpses || []).find(c => !c.buried && !c.carried && c.x === x && c.y === y); if (body) s += `<div>${body.name}'s body</div>`;
     const pit = (sim.graves || []).find(g => g.x === x && g.y === y && (g.dug || 0) < 1 && g.dug > 0); if (pit) s += `<div>Open grave · ${Math.round((pit.dug || 0) * 100)}% dug</div>`;
@@ -435,6 +442,7 @@ function tap(sx, sy) {
   if (R.tool === 'hearth') { hint(sim.placeBlueprint('hearth', x, y) ? (w.roof[w.idx(x, y)] ? 'Hearth blueprint placed.' : 'Hearth blueprint placed. It needs a roof over it to cook.') : 'No room for a hearth there (2 clear tiles).'); return; }
   if (R.tool === 'table') { hint(sim.placeBlueprint('table', x, y) ? 'Table & stools blueprint placed.' : 'No room for a table there (2 clear tiles).'); return; }
   if (R.tool === 'chest') { hint(sim.placeBlueprint('chest', x, y) ? 'Storage chest blueprint placed.' : 'No room for a chest there.'); return; }
+  if (R.tool === 'torch') { hint(sim.placeBlueprint('torch', x, y) ? 'Lantern post blueprint placed.' : 'No room for a lantern post there.'); return; }
   applyRect({ x0: x, y0: y, x1: x, y1: y });
 }
 // v0.13 visitors: tap a visible trader to open the trade sheet
@@ -532,6 +540,13 @@ function openWork(p) {
 }
 if ($('work-x')) $('work-x').onclick = closeWork;
 if ($('work-btn')) $('work-btn').onclick = () => openWork();
+{ // v0.19 #2: compact 2-row phone toolbar scroll hints
+  const tb = $('toolbar'), bl = $('tb-left'), br = $('tb-right');
+  const syncTb = () => { if (!tb) return; if (bl) bl.classList.toggle('off', tb.scrollLeft <= 2); if (br) br.classList.toggle('off', tb.scrollLeft + tb.clientWidth >= tb.scrollWidth - 2); };
+  if (tb) { tb.addEventListener('scroll', syncTb, { passive: true }); window.addEventListener('resize', syncTb); setTimeout(syncTb, 120); }
+  if (bl) bl.onclick = () => { if (tb) tb.scrollLeft = Math.max(0, tb.scrollLeft - 180); };
+  if (br) br.onclick = () => { if (tb) tb.scrollLeft += 180; };
+}
 window.__openWork = openWork;
 
 
@@ -549,11 +564,11 @@ function applyRect(r) {
     const i = w.idx(x, y), th = w.thing(x, y), t = w.terrain[i];
     switch (R.tool) {
       case 'chop': if (th && th.kind === K.TREE) { w.desig[i] = 1; n++; } break;
-      case 'forage': if (th && th.kind === K.BUSH) { w.desig[i] = 3; n++; } break;
+      case 'forage': if (th && (th.kind === K.BUSH || th.kind === K.HERB)) { w.desig[i] = 3; n++; } break;
       case 'fish': { const nearW = [[1,0],[-1,0],[0,1],[0,-1]].some(([ox,oy]) => w.inb(x+ox,y+oy) && (w.terrain[w.idx(x+ox,y+oy)] === T.SHALLOW || w.terrain[w.idx(x+ox,y+oy)] === T.DEEP)); const nearB = [[1,0],[-1,0],[0,1],[0,-1]].some(([ox,oy]) => w.inb(x+ox,y+oy) && w.walkable(x+ox,y+oy) && w.terrain[w.idx(x+ox,y+oy)] > T.SHALLOW); if ((t === T.SHALLOW && nearB) || (t > T.SHALLOW && w.walkable(x, y) && nearW)) { w.desig[i] = 4; n++; } } break;
       case 'mine': if (t === T.ROCK) { w.desig[i] = 2; n++; } break;
       case 'grow': if (TERRAIN_INFO[t].fertile >= 0.5 && w.walkable(x, y) && (!th || th.kind === K.CROP) && w.zone[i] !== 2) { w.zone[i] = 2; w.markDirty(x, y); n++; } break;
-      case 'stock': if (w.walkable(x, y) && t > T.SHALLOW) { w.zone[i] = 1; n++; } break;
+      case 'stock': if (w.walkable(x, y) && t > T.SHALLOW) { w.zone[i] = 1; w.markDirty(x, y); for (const [ox,oy] of [[1,0],[-1,0],[0,1],[0,-1]]) if (w.inb(x+ox,y+oy)) w.markDirty(x+ox,y+oy); n++; } break;
       case 'grave': if (w.walkable(x, y) && t > T.SHALLOW) { w.zone[i] = 3; n++; } break;
       case 'wall': if (x === xa || x === xb || y === ya || y === yb) { if (sim.placeBlueprint('wall', x, y)) n++; } break;
       case 'cancel': w.desig[i] = 0; if (w.zone[i] === 2) w.markDirty(x, y); w.zone[i] = 0; if (th && th.kind === K.BP) { if (th.have) w.addItem('wood', x, y, th.have); if (th.haveS) w.addItem('stone', x, y, th.haveS); w.removeThing(th); } sim.pendingBP = sim.pendingBP.filter(b => b.x !== x || b.y !== y); n++; break;

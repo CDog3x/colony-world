@@ -185,8 +185,17 @@ export class Renderer {
             if (u < 0.12) { const a = 1 - u / 0.12; rampTo(PS, 0.92, OUT); r = lerp(r, OUT[0], a * 0.8); gg = lerp(gg, OUT[1], a * 0.8); b = lerp(b, OUT[2], a * 0.8); }
           }
         } else if (t === T.ROUGH) { const cr = Math.abs(valueNoise(wx * 2.4, wy * 2.4, seed + 16) - 0.5); if (cr < 0.025) k *= 0.72; }
-        // tilled potato field (hard edge, furrow rows)
+        // v0.19 #4: worn dirt footpath where colonists walk often (feathered organic blend onto grass/lush)
         const ti = cl(Math.floor(wy), H) * W + cl(Math.floor(wx), W);
+        if (w.path[ti] > 0 && !river && (t === T.GRASS || t === T.LUSH) && !w.roof[ti]) {
+          const px2 = (wx % 1) - 0.5, py2 = (wy % 1) - 0.5;
+          const dist = Math.hypot(px2, py2) + (n1 - 0.5) * 0.25;
+          const edge = 1 - smooth(0.28, 0.68, dist);
+          const pa = (w.path[ti] >= 2 ? 0.82 : 0.44) * Math.max(0.35, edge);
+          rampTo(PD, 0.46 + (f - 0.5) * 0.3 + (m - 0.5) * 0.18, OUT);
+          r = lerp(r, OUT[0], pa); gg = lerp(gg, OUT[1], pa); b = lerp(b, OUT[2], pa);
+        }
+        // tilled potato field (hard edge, furrow rows)
         if (w.zone[ti] === 2 && !river) { const row = (wy * 3) % 1; const fr = Math.sin(row * Math.PI * 2); rampTo(PT, 0.5 + fr * 0.35 + (f - 0.5) * 0.25, OUT); const ex = Math.min(wx % 1, 1 - wx % 1, wy % 1, 1 - wy % 1); const a = smooth(0, 0.08, ex) * 0.3 + 0.7; r = lerp(r, OUT[0], a); gg = lerp(gg, OUT[1], a); b = lerp(b, OUT[2], a); }
         // interior floor: staggered timber boards
         if (w.roof[ti]) { const by2 = wy * 4, bi = Math.floor(by2), bf = by2 - bi, seam = (wx + hash2(bi, 0, seed) * 3) % 1.5; rampTo(PTim, 0.48 + (hash2(Math.floor((wx + hash2(bi, 0, seed) * 3) / 1.5), bi, seed + 3) - 0.5) * 0.3 + (valueNoise(wx * 7, by2 * 0.6, seed) - 0.5) * 0.15, OUT); r = OUT[0]; gg = OUT[1]; b = OUT[2]; if (bf < 0.07 || seam < 0.02) k *= 0.62; }
@@ -344,6 +353,39 @@ export class Renderer {
       if (w.stumps.has(i) && !th0) { const st = this.trees.stump[(x + y) & 1]; g.drawImage(st.canvas, bx, by, ts, ts); }
       if (th0 && th0.kind === K.FIRE) this.bakeFireRing(g, bx, by, ts, x, y);
       if (th0 && (th0.kind === K.WALL || th0.kind === K.DOOR)) this.bakeWall(g, bx, by, ts, { n: isW(x, y - 1), e: isW(x + 1, y), s: isW(x, y + 1), w: isW(x - 1, y) }, th0.kind === K.DOOR);
+    }
+    // v0.19 #4: small cozy camp clutter (baskets, barrels, drying herbs) along stockpile edges, baked into chunks
+    for (let y = ya; y < yb; y++) for (let x = x0; x < x0 + tw; x++) {
+      if (!w.inb(x, y)) continue;
+      const i = w.idx(x, y), t = w.terrain[i];
+      if (w.zone[i] !== 0 || w.thingAt[i] >= 0 || w.roof[i] || t <= T.SHALLOW || t === T.ROCK) continue;
+      const adjStock = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oy]) => w.inb(x + ox, y + oy) && w.zone[w.idx(x + ox, y + oy)] === 1);
+      if (!adjStock || hash2(x, y, 161) < 0.72) continue;
+      const bx = (x - x0) * ts, by = (y - y0) * ts, cx = bx + ts * (0.28 + hash2(x, y, 162) * 0.44), cy = by + ts * (0.3 + hash2(y, x, 163) * 0.42);
+      const kind = ((hash2(x, y, 164) * 3) | 0) % 3, OL = 'rgba(26,18,10,0.82)';
+      g.fillStyle = 'rgba(14,20,10,0.34)'; g.beginPath(); g.ellipse(cx + ts * 0.03, cy + ts * 0.1, ts * 0.2, ts * 0.1, 0, 0, 7); g.fill();
+      if (kind === 0) { // woven wicker basket
+        const r = ts * 0.17;
+        g.fillStyle = '#b68c4e'; g.beginPath(); g.ellipse(cx, cy, r, r * 0.78, 0, 0, 7); g.fill();
+        g.fillStyle = '#6e4e26'; g.beginPath(); g.ellipse(cx, cy - r * 0.16, r * 0.7, r * 0.45, 0, 0, 7); g.fill();
+        g.strokeStyle = '#8a6432'; g.lineWidth = 1; g.beginPath(); g.moveTo(cx - r * 0.85, cy + r * 0.15); g.lineTo(cx + r * 0.85, cy + r * 0.15); g.stroke();
+        g.strokeStyle = OL; g.lineWidth = Math.max(1, ts * 0.025); g.beginPath(); g.ellipse(cx, cy, r, r * 0.78, 0, 0, 7); g.stroke();
+      } else if (kind === 1) { // banded wooden barrel
+        const rw = ts * 0.15, rh = ts * 0.22;
+        g.fillStyle = '#8c5e32'; g.beginPath(); g.roundRect(cx - rw, cy - rh * 0.65, rw * 2, rh * 1.3, ts * 0.06); g.fill();
+        g.fillStyle = '#3c3e42'; g.fillRect(cx - rw, cy - rh * 0.22, rw * 2, Math.max(1.2, ts * 0.035)); g.fillRect(cx - rw, cy + rh * 0.22, rw * 2, Math.max(1.2, ts * 0.035));
+        g.fillStyle = '#b8864c'; g.beginPath(); g.ellipse(cx, cy - rh * 0.56, rw * 0.92, rw * 0.45, 0, 0, 7); g.fill();
+        g.strokeStyle = OL; g.lineWidth = Math.max(1, ts * 0.025); g.beginPath(); g.roundRect(cx - rw, cy - rh * 0.65, rw * 2, rh * 1.3, ts * 0.06); g.stroke();
+      } else { // small drying-herb rack with hanging sage & lavender bundles
+        const hw = ts * 0.22, hh = ts * 0.2;
+        g.strokeStyle = '#6c4824'; g.lineWidth = Math.max(1.2, ts * 0.035); g.lineCap = 'round';
+        g.beginPath(); g.moveTo(cx - hw, cy + hh * 0.5); g.lineTo(cx - hw * 0.7, cy - hh * 0.6); g.lineTo(cx + hw * 0.7, cy - hh * 0.6); g.lineTo(cx + hw, cy + hh * 0.5); g.stroke();
+        for (let k = -1; k <= 1; k++) {
+          const hx = cx + k * ts * 0.09, hy = cy - hh * 0.52;
+          g.fillStyle = k === 0 ? '#9c7eb8' : '#588248';
+          g.beginPath(); g.ellipse(hx, hy + ts * 0.1, ts * 0.04, ts * 0.09, 0, 0, 7); g.fill();
+        }
+      }
     }
     this.bakeCampProps(g, x0, y0, tw, ts, ya, yb);
   }
@@ -751,7 +793,7 @@ export class Renderer {
         if (it && it.alive) this.drawItem(g, it, x, y);
         const th = w.thingAt[i] >= 0 ? w.things[w.thingAt[i]] : null; if (!th) continue;
         if ((th.w > 1 || th.h > 1) && (th.x !== x || th.y !== y) && !(x === x0 && th.x < x0 && th.y === y)) continue; // v0.11: multi-tile things draw once, from their anchor (or the first column when the anchor is off-screen)
-        if ((th.kind === K.TREE || th.kind === K.BUSH || th.kind === K.BOULDER) && this.vision.hidden(x, y)) continue; // fully under the veil, which draws that land
+        if ((th.kind === K.TREE || th.kind === K.BUSH || th.kind === K.BOULDER || th.kind === K.HERB) && this.vision.hidden(x, y)) continue; // fully under the veil, which draws that land
         const [sx, sy] = this.toScreen(th.x, th.y); drawn++;
         switch (th.kind) {
           case K.TREE: {
@@ -775,6 +817,29 @@ export class Renderer {
           case K.GRAVE: { const gr = (s.graves || []).find(q => q.id === th.graveId) || { race: th.race, dug: 1, name: th.name }; const snow = (s.snowCover || 0) > 0.25; drawGrave(g, gr, sx, sy, Z, snow, true); break; }
           case K.TABLE: POL.drawTable(g, sx, sy, Z); break;
           case K.CHEST: POL.drawChest(g, sx, sy, Z, w.itemAt[w.idx(x, y)] >= 0); break;
+          case K.TORCH: POL.drawLantern(g, sx, sy, Z, 1 - s.daylight() > 0.2, tm); break;
+          case K.HERB: { // v0.19 #6: wild sage & lavender herb tuft
+            const gr = th.growth ?? 1, h = hash2(x, y, 79), cx = sx + Z * 0.5, cy = sy + Z * 0.62;
+            const sc = (0.55 + gr * 0.55) * Z;
+            g.fillStyle = 'rgba(18,28,12,0.34)'; g.beginPath(); g.ellipse(cx + Z * 0.03, cy + Z * 0.07, sc * 0.34, sc * 0.14, 0, 0, 7); g.fill();
+            const leaves = [-0.95, -0.5, -0.1, 0.3, 0.75];
+            for (let li = 0; li < leaves.length; li++) {
+              const ang = leaves[li] + (h - 0.5) * 0.25, len = sc * (0.3 + (li % 2) * 0.08);
+              g.save(); g.translate(cx, cy); g.rotate(ang);
+              g.fillStyle = li % 2 ? '#5a8852' : '#78a66c'; g.strokeStyle = 'rgba(20,34,16,0.72)'; g.lineWidth = Math.max(0.8, Z * 0.02);
+              g.beginPath(); g.ellipse(0, -len * 0.5, sc * 0.08, len * 0.52, 0, 0, 7); g.fill(); g.stroke();
+              g.restore();
+            }
+            if (gr >= 0.55) {
+              for (let bi = -1; bi <= 1; bi++) {
+                const bx = cx + bi * sc * 0.15, by = cy - sc * (0.3 + (bi === 0 ? 0.1 : 0.02));
+                g.fillStyle = (h > 0.45 || bi !== 0) ? '#b28ce0' : '#ebd070';
+                g.beginPath(); g.arc(bx, by, Math.max(1.5, sc * 0.075), 0, 7); g.fill();
+                g.fillStyle = '#efe2ff'; g.beginPath(); g.arc(bx - sc * 0.02, by - sc * 0.02, Math.max(0.8, sc * 0.03), 0, 7); g.fill();
+              }
+            }
+            break;
+          }
         }
       }
       const pits = pitsByRow.get(y); if (pits) for (const gr of pits) { const [gx, gy] = this.toScreen(gr.x, gr.y); drawGrave(g, gr, gx, gy, Z, (s.snowCover || 0) > 0.25, false); }
@@ -965,6 +1030,18 @@ export class Renderer {
         g.restore();
       }
     }
+    else if (it.type === 'herbs') { // v0.19 #6: tied sage & lavender herb bundle
+      const cnt = Math.min(2, it.count);
+      for (let k = 0; k < cnt; k++) {
+        const hx = cx + (k ? Z * 0.06 : -Z * 0.05), hy = cy + (k ? -Z * 0.05 : Z * 0.05);
+        g.save(); g.translate(hx, hy); g.rotate(k ? -0.35 : 0.25);
+        g.fillStyle = '#5e8c54'; g.strokeStyle = 'rgba(20,32,16,0.75)'; g.lineWidth = Math.max(1, Z * 0.022);
+        g.beginPath(); g.ellipse(0, 0, Z * 0.24, Z * 0.09, 0, 0, 7); g.fill(); g.stroke();
+        g.fillStyle = '#b48ee0'; g.beginPath(); g.arc(Z * 0.18, -Z * 0.02, Z * 0.055, 0, 7); g.arc(Z * 0.14, Z * 0.04, Z * 0.045, 0, 7); g.fill();
+        g.strokeStyle = '#c8a264'; g.lineWidth = Math.max(1.4, Z * 0.04); g.beginPath(); g.moveTo(-Z * 0.04, -Z * 0.09); g.lineTo(-Z * 0.04, Z * 0.09); g.stroke();
+        g.restore();
+      }
+    }
     else if (it.type === 'hide') { for (let k = 0; k < Math.min(3, it.count); k++) { const yy = cy + Z * (0.08 - k * 0.09); g.fillStyle = '#9C7046'; g.beginPath(); g.roundRect(cx - Z * 0.28, yy - Z * 0.11, Z * 0.56, Z * 0.2, Z * 0.08); g.fill(); g.strokeStyle = 'rgba(42,26,14,0.7)'; g.lineWidth = Math.max(1, Z * 0.025); g.stroke(); g.fillStyle = '#DEC8A2'; g.beginPath(); g.ellipse(cx + Z * 0.22, yy - Z * 0.01, Z * 0.06, Z * 0.085, 0, 0, 7); g.fill(); g.strokeStyle = '#5c3d22'; g.lineWidth = Math.max(1, Z * 0.028); g.beginPath(); g.moveTo(cx - Z * 0.04, yy - Z * 0.11); g.lineTo(cx - Z * 0.04, yy + Z * 0.09); g.stroke(); } }
     else { // basket of berries / potatoes
       g.fillStyle = '#8a6236'; g.beginPath(); g.ellipse(cx, cy + Z * 0.05, Z * 0.27, Z * 0.18, 0, 0, 7); g.fill(); g.strokeStyle = 'rgba(60,40,20,0.6)'; g.lineWidth = 1; g.stroke();
@@ -1015,6 +1092,16 @@ export class Renderer {
         g.strokeStyle = p.shirt || '#5B6B78'; g.lineWidth = Math.max(1.4, 2.8 * k);
         g.beginPath(); g.moveTo(cx - 10 * k, armY); g.lineTo(cx - 15 * k, armY - lift); g.moveTo(cx + 10 * k, armY); g.lineTo(cx + 15 * k, armY - lift); g.stroke();
       }
+    }
+    if (p.cloak && !p.kind) { // v0.19 #5: warm hide cloak mantle + fluffy fur collar on shoulders
+      const sy = fy + (40 + PAWN_OY) * k + (seated ? f.height * k * 0.08 : 0);
+      g.fillStyle = '#6e472b'; g.strokeStyle = 'rgba(26,18,12,0.88)'; g.lineWidth = Math.max(1.1, 1.8 * k);
+      g.beginPath(); g.ellipse(cx, sy + 5 * k, 13.5 * k, 7.5 * k, 0, 0, Math.PI); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#dfc89e';
+      g.beginPath(); g.ellipse(cx, sy + 1.5 * k, 12.2 * k, 4.4 * k, 0, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = '#efe0be';
+      g.beginPath(); g.ellipse(cx - 5 * k, sy + 0.8 * k, 3.6 * k, 2.2 * k, 0, 0, 7);
+      g.ellipse(cx + 5 * k, sy + 0.8 * k, 3.6 * k, 2.2 * k, 0, 0, 7); g.fill();
     }
     if (p.tool && p.workAnim && p.tool !== 'eat') this.drawTool(g, p, cx, fy + PAWN_OY * k, k, false);
     const cv = p.carry || (p.bag && p.bag.length ? p.bag[p.bag.length - 1] : null); // v0.11: a cook's ingredient bag shows as the last thing picked up
@@ -1169,17 +1256,72 @@ export class Renderer {
       const R = Z * 7.6 * fl * ls * sm; const dk = dark * dark; lg.globalAlpha = (0.05 + dk * 0.95) * sm; lg.drawImage(this.fireGlow, sx * ls - R, sy * ls - R, R * 2, R * 2);
       lg.globalAlpha = (0.04 + dk * 0.66) * sm; const R2 = R * 0.45; lg.drawImage(this.fireGlow, sx * ls - R2, sy * ls - R2, R2 * 2, R2 * 2);
       lg.globalAlpha = 0.35 * dk * sm; const R3 = R * 0.35; lg.drawImage(this.fireGlow, sx * ls - R3, sy * ls - R3, R3 * 2, R3 * 2); } // v0.16 #11: wider pool + a hot core
-    // shelter: one lantern per room + door spill, evenings (ART-SPEC §7 rooms)
-    const room = this.roomInfo(); if (room && dark > 0.35 && (this.clockHour() > 17 || this.clockHour() < 0.5) && lights < 4) { const [sx, sy] = this.toScreen(room.cx, room.cy); const R = Z * room.r * ls; lg.globalAlpha = 0.7 * dark * dark; lg.drawImage(this.lampGlow, sx * ls - R, sy * ls - R, R * 2, R * 2);
-      if (room.door) { const [dx, dy] = this.toScreen(room.door.x + 0.5, room.door.y + 1.2); const R3 = Z * 2.2 * ls; lg.globalAlpha = 0.45 * dark * dark; lg.drawImage(this.lampGlow, dx * ls - R3, dy * ls - R3, R3 * 2, R3 * 2); } }
+    // v0.19 #3: player-placed lantern posts glow warmly at dusk and night (on lg before vision.apply -> masked off unseen land)
+    const torches = [];
+    if (dark > 0.2) {
+      for (const t of this.w.things) {
+        if (!t.alive || t.kind !== K.TORCH) continue;
+        const [sx, sy] = this.toScreen(t.x + 0.5, t.y + 0.45);
+        if (sx < -Z * 5 || sx > this.vw + Z * 5 || sy < -Z * 5 || sy > this.vh + Z * 5) continue;
+        torches.push([t, sx, sy]); if (torches.length >= 8) break;
+        const fl = 1 + 0.03 * Math.sin(this.time * 9 + t.id);
+        const R = Z * 4.8 * fl * ls; lg.globalAlpha = (0.18 + dark * dark * 0.82);
+        lg.drawImage(this.lampGlow, sx * ls - R, sy * ls - R, R * 2, R * 2);
+      }
+    }
+    // shelter: warm evening interior glow + doorway spill from roofed rooms (ART-SPEC §7 rooms, enhanced v0.19 #3)
+    const eve = dark > 0.22 && (this.clockHour() >= 16.5 || this.clockHour() < 1.5);
+    const room = this.roomInfo();
+    if (room && eve) {
+      const [sx, sy] = this.toScreen(room.cx, room.cy); const R = Z * Math.max(room.r, 3.2) * ls;
+      lg.globalAlpha = 0.8 * dark * dark; lg.drawImage(this.lampGlow, sx * ls - R, sy * ls - R, R * 2, R * 2);
+      for (const d of this.w.things) {
+        if (!d.alive || d.kind !== K.DOOR) continue;
+        const adjRoof = [[0, -1], [0, 1], [-1, 0], [1, 0]].some(([ox, oy]) => this.w.inb(d.x + ox, d.y + oy) && this.w.roof[this.w.idx(d.x + ox, d.y + oy)]);
+        if (!adjRoof) continue;
+        const [dx, dy] = this.toScreen(d.x + 0.5, d.y + 1.05); const R3 = Z * 2.8 * ls;
+        lg.globalAlpha = 0.65 * dark * dark; lg.drawImage(this.lampGlow, dx * ls - R3, dy * ls - R3, R3 * 2, R3 * 2);
+      }
+    }
     lg.globalAlpha = 1;
     this.vision.apply(lg, ls); lg.globalCompositeOperation = 'source-over';
     g.globalCompositeOperation = 'multiply'; g.drawImage(L, 0, 0, this.vw, this.vh); g.globalCompositeOperation = 'source-over';
     // low-sun key light (palettes.md golden-hour additive key #FFC77A, rosier as the sun sets): a faint additive wash,
     // stronger on the sun side, only while the sun is low and the sky clear. Multiply alone turns green into olive.
     if (this.keyBlend) { this.keyLayers(g, 1, 1); this.keyLayers(g, 0, 2); } else this.keyLayers(g, 1, 0);
-    // additive cores so hot things stay hot after the grade (≤4)
-    if (dark > 0.25) { g.globalCompositeOperation = 'lighter'; for (const f of (this.lit || s.fires)) { const [sx, sy] = this.toScreen(f.x + 0.5, f.y + 0.35); const R = Z * 0.55; g.globalAlpha = 0.55 * dark; g.drawImage(this.core, sx - R, sy - R, R * 2, R * 2); } g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+    // additive cores so hot things stay hot after the grade (fires, lanterns, and evening cabin windows/doorways; gated on vision)
+    if (dark > 0.22) {
+      g.globalCompositeOperation = 'lighter';
+      for (const f of (this.lit || s.fires)) { const [sx, sy] = this.toScreen(f.x + 0.5, f.y + 0.35); const R = Z * 0.55; g.globalAlpha = 0.55 * dark; g.drawImage(this.core, sx - R, sy - R, R * 2, R * 2); }
+      for (const [t, sx, sy] of torches) { if (vis.enabled && vis.at(t.x + 0.5, t.y + 0.5) < 0.2) continue; const R = Z * 0.48; g.globalAlpha = 0.65 * dark; g.drawImage(this.core, sx + Z * 0.22 - R, sy - Z * 0.14 - R, R * 2, R * 2); }
+      if (room && eve) {
+        const w = this.w;
+        for (const t of w.things) {
+          if (!t.alive || (t.kind !== K.WALL && t.kind !== K.DOOR)) continue;
+          if (vis.enabled && vis.at(t.x + 0.5, t.y + 0.5) < 0.25) continue;
+          const nRoof = w.inb(t.x, t.y - 1) && w.roof[w.idx(t.x, t.y - 1)];
+          const sOpen = w.inb(t.x, t.y + 1) && !w.roof[w.idx(t.x, t.y + 1)];
+          if (!nRoof || !sOpen) continue;
+          const [sx, sy] = this.toScreen(t.x, t.y);
+          if (t.kind === K.DOOR) {
+            // Warm doorway spill trapezoid onto the ground outside
+            const gr = g.createLinearGradient(0, sy + Z * 0.8, 0, sy + Z * 2.0);
+            gr.addColorStop(0, `rgba(255,204,112,${0.36 * dark})`); gr.addColorStop(1, 'rgba(255,180,80,0)');
+            g.globalAlpha = 1; g.fillStyle = gr;
+            g.beginPath(); g.moveTo(sx + Z * 0.16, sy + Z * 0.85); g.lineTo(sx + Z * 0.84, sy + Z * 0.85); g.lineTo(sx + Z * 1.18, sy + Z * 2.0); g.lineTo(sx - Z * 0.18, sy + Z * 2.0); g.closePath(); g.fill();
+          } else if (w.inb(t.x - 1, t.y) && w.inb(t.x + 1, t.y) && (w.thing(t.x - 1, t.y)?.kind === K.WALL || w.thing(t.x - 1, t.y)?.kind === K.DOOR) && (w.thing(t.x + 1, t.y)?.kind === K.WALL || w.thing(t.x + 1, t.y)?.kind === K.DOOR) && ((t.x & 1) === 0 || w.thing(t.x - 1, t.y)?.kind === K.DOOR || w.thing(t.x + 1, t.y)?.kind === K.DOOR)) {
+            // Cozy lit window pane on south-facing exterior cabin wall + warm glow halo
+            const wx = sx + Z * 0.26, wy = sy + Z * 0.58, ww = Z * 0.48, wh = Z * 0.28;
+            g.globalAlpha = 0.82 * dark; g.fillStyle = '#ffd67a'; g.fillRect(wx, wy, ww, wh);
+            g.strokeStyle = 'rgba(70,40,16,0.85)'; g.lineWidth = Math.max(1, Z * 0.03);
+            g.strokeRect(wx, wy, ww, wh);
+            g.beginPath(); g.moveTo(wx + ww * 0.5, wy); g.lineTo(wx + ww * 0.5, wy + wh); g.stroke();
+            const R = Z * 0.65; g.globalAlpha = 0.35 * dark; g.drawImage(this.core, wx + ww * 0.5 - R, wy + wh * 0.5 - R, R * 2, R * 2);
+          }
+        }
+      }
+      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    }
   }
   // ================= roofs =================
   // Each roofed room gets two baked canvases: a full shingle roof (shown when zoomed out) and a cut-away
@@ -1344,37 +1486,53 @@ export class Renderer {
         }
       }
       if (b.x < x0 - 1 || b.x > x1 + 1 || b.y < y0 - 1 || b.y > y1 + 1 || !vis(b.x, b.y)) continue;
-      const [sx, sy] = this.toScreen(b.x, b.y), by = sy - b.z * Z, sz = Math.max(2.6, Z * 0.12);
+      // v0.19 #1: larger, clearer bird silhouettes with crisp outlines and expressive wingbeats
+      const [sx, sy] = this.toScreen(b.x, b.y), by = sy - b.z * Z, sz = Math.max(4.4, Z * 0.19);
       const facing = (b.tx >= b.x) ? 1 : -1;
-      // soft ground shadow under flying bird
       if (b.state === 'fly') {
-        g.fillStyle = 'rgba(14,22,10,0.28)'; g.beginPath(); g.ellipse(sx, sy + Z * 0.04, sz * 0.75, sz * 0.32, 0, 0, 7); g.fill();
-        const fl = Math.sin(tm * 15 + b.ph);
-        g.strokeStyle = b.col[0]; g.lineWidth = Math.max(1.3, sz * 0.32); g.lineCap = 'round';
-        g.beginPath(); g.moveTo(sx - sz * 1.25, by - fl * sz * 0.65); g.quadraticCurveTo(sx - sz * 0.35, by - sz * 0.35, sx, by);
-        g.quadraticCurveTo(sx + sz * 0.35, by - sz * 0.35, sx + sz * 1.25, by - fl * sz * 0.65); g.stroke();
-        g.fillStyle = b.col[1]; g.beginPath(); g.ellipse(sx, by + sz * 0.08, sz * 0.52, sz * 0.34, 0, 0, 7); g.fill();
+        g.fillStyle = 'rgba(14,22,10,0.26)'; g.beginPath(); g.ellipse(sx, sy + Z * 0.05, sz * 0.78, sz * 0.3, 0, 0, 7); g.fill();
+        const fl = Math.sin(tm * 13 + b.ph);
+        // dark outline under wings so birds read cleanly over grass and roofs
+        g.lineCap = 'round';
+        g.strokeStyle = 'rgba(20,16,12,0.75)'; g.lineWidth = Math.max(2.6, sz * 0.44);
+        g.beginPath(); g.moveTo(sx - sz * 1.45, by - fl * sz * 0.82); g.quadraticCurveTo(sx - sz * 0.45, by - sz * 0.42, sx, by);
+        g.quadraticCurveTo(sx + sz * 0.45, by - sz * 0.42, sx + sz * 1.45, by - fl * sz * 0.82); g.stroke();
+        g.strokeStyle = b.col[0]; g.lineWidth = Math.max(1.8, sz * 0.3);
+        g.beginPath(); g.moveTo(sx - sz * 1.45, by - fl * sz * 0.82); g.quadraticCurveTo(sx - sz * 0.45, by - sz * 0.42, sx, by);
+        g.quadraticCurveTo(sx + sz * 0.45, by - sz * 0.42, sx + sz * 1.45, by - fl * sz * 0.82); g.stroke();
+        // body + contrasting breast
+        g.fillStyle = 'rgba(20,16,12,0.7)'; g.beginPath(); g.ellipse(sx, by + sz * 0.08, sz * 0.64, sz * 0.42, 0, 0, 7); g.fill();
+        g.fillStyle = b.col[1]; g.beginPath(); g.ellipse(sx, by + sz * 0.08, sz * 0.54, sz * 0.34, 0, 0, 7); g.fill();
       } else {
-        const hop = Math.abs(Math.sin(tm * 4 + b.ph)) < 0.15 ? sz * 0.28 : 0;
-        g.fillStyle = 'rgba(14,22,10,0.32)'; g.beginPath(); g.ellipse(sx, sy + sz * 0.25, sz * 0.55, sz * 0.22, 0, 0, 7); g.fill();
-        g.fillStyle = b.col[0]; g.beginPath(); g.ellipse(sx, by - hop, sz * 0.58, sz * 0.38, -facing * 0.18, 0, 7); g.fill();
-        g.fillStyle = b.col[1]; g.beginPath(); g.arc(sx + facing * sz * 0.42, by - hop - sz * 0.24, sz * 0.3, 0, 7); g.fill();
-        g.fillStyle = '#e8c468'; g.beginPath(); g.moveTo(sx + facing * sz * 0.66, by - hop - sz * 0.26); g.lineTo(sx + facing * sz * 0.96, by - hop - sz * 0.18); g.lineTo(sx + facing * sz * 0.66, by - hop - sz * 0.12); g.fill();
+        const hop = Math.abs(Math.sin(tm * 4 + b.ph)) < 0.15 ? sz * 0.32 : 0;
+        g.fillStyle = 'rgba(14,22,10,0.32)'; g.beginPath(); g.ellipse(sx, sy + sz * 0.25, sz * 0.65, sz * 0.24, 0, 0, 7); g.fill();
+        // tail
+        g.strokeStyle = b.col[0]; g.lineWidth = Math.max(1.6, sz * 0.24); g.lineCap = 'round';
+        g.beginPath(); g.moveTo(sx - facing * sz * 0.35, by - hop + sz * 0.04); g.lineTo(sx - facing * sz * 0.92, by - hop - sz * 0.12); g.stroke();
+        // body + head + beak with crisp outline
+        g.fillStyle = b.col[0]; g.beginPath(); g.ellipse(sx, by - hop, sz * 0.64, sz * 0.42, -facing * 0.18, 0, 7); g.fill();
+        g.strokeStyle = 'rgba(20,16,12,0.75)'; g.lineWidth = 1.2; g.stroke();
+        g.fillStyle = b.col[1]; g.beginPath(); g.arc(sx + facing * sz * 0.46, by - hop - sz * 0.26, sz * 0.34, 0, 7); g.fill(); g.stroke();
+        g.fillStyle = '#f2cc64'; g.beginPath(); g.moveTo(sx + facing * sz * 0.72, by - hop - sz * 0.3); g.lineTo(sx + facing * sz * 1.08, by - hop - sz * 0.2); g.lineTo(sx + facing * sz * 0.72, by - hop - sz * 0.12); g.closePath(); g.fill();
       }
     }
-    // Butterflies over flowers in spring/summer daytime
+    // v0.19 #1: larger, more readable butterflies with paired upper/lower wing lobes and crisp dark margins
     if (dl > 0.35 && rain < 0.15 && (!LOOK || !LOOK.noFlowers)) {
       for (const bf of this._butterflies) {
         const bx = bf.hx + Math.sin(tm * 0.75 + bf.ph) * bf.r + Math.cos(tm * 1.4 + bf.ph * 2) * 0.3;
         const by = bf.hy + Math.cos(tm * 0.58 + bf.ph * 1.3) * bf.r * 0.75;
         if (bx < x0 - 1 || bx > x1 + 1 || by < y0 - 1 || by > y1 + 1 || !vis(bx, by)) continue;
-        const [sx, sy] = this.toScreen(bx, by), lift = (0.28 + Math.sin(tm * 3.5 + bf.ph) * 0.1) * Z;
-        const flap = 0.28 + Math.abs(Math.sin(tm * 11 + bf.ph)) * 0.72, r = Math.max(1.8, Z * 0.068);
-        g.fillStyle = 'rgba(20,28,12,0.22)'; g.beginPath(); g.ellipse(sx, sy + Z * 0.05, r * 0.7, r * 0.3, 0, 0, 7); g.fill();
-        g.fillStyle = bf.col;
-        g.beginPath(); g.ellipse(sx - r * 0.65 * flap, sy - lift, r * 0.78 * flap, r * 0.56, -0.35, 0, 7); g.fill();
-        g.beginPath(); g.ellipse(sx + r * 0.65 * flap, sy - lift, r * 0.78 * flap, r * 0.56, 0.35, 0, 7); g.fill();
-        g.fillStyle = 'rgba(34,26,18,0.85)'; g.fillRect(sx - 0.6, sy - lift - r * 0.4, 1.2, r * 0.85);
+        const [sx, sy] = this.toScreen(bx, by), lift = (0.3 + Math.sin(tm * 3.5 + bf.ph) * 0.12) * Z;
+        const flap = 0.24 + Math.abs(Math.sin(tm * 10 + bf.ph)) * 0.76, r = Math.max(3.2, Z * 0.115);
+        g.fillStyle = 'rgba(20,28,12,0.22)'; g.beginPath(); g.ellipse(sx, sy + Z * 0.05, r * 0.65, r * 0.28, 0, 0, 7); g.fill();
+        g.fillStyle = bf.col; g.strokeStyle = 'rgba(28,20,12,0.72)'; g.lineWidth = Math.max(0.9, r * 0.16);
+        // upper wings
+        g.beginPath(); g.ellipse(sx - r * 0.68 * flap, sy - lift - r * 0.16, r * 0.82 * flap, r * 0.56, -0.35, 0, 7); g.fill(); g.stroke();
+        g.beginPath(); g.ellipse(sx + r * 0.68 * flap, sy - lift - r * 0.16, r * 0.82 * flap, r * 0.56, 0.35, 0, 7); g.fill(); g.stroke();
+        // lower wings
+        g.beginPath(); g.ellipse(sx - r * 0.5 * flap, sy - lift + r * 0.3, r * 0.56 * flap, r * 0.42, 0.25, 0, 7); g.fill();
+        g.beginPath(); g.ellipse(sx + r * 0.5 * flap, sy - lift + r * 0.3, r * 0.56 * flap, r * 0.42, -0.25, 0, 7); g.fill();
+        g.fillStyle = 'rgba(28,20,12,0.9)'; g.fillRect(sx - 0.8, sy - lift - r * 0.48, 1.6, r * 1.05);
       }
     }
   }

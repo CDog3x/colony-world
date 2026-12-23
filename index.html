@@ -46,7 +46,9 @@
   <div id="log"></div>
   <div id="colonylog" class="hidden"></div>
   <div id="perf" class="hidden"></div>
-  <div id="toolbar">
+  <div id="tb-wrap">
+    <button id="tb-left" class="tb-arrow" type="button" aria-label="Scroll tools left">‹</button>
+    <div id="toolbar">
     <button data-tool="select" class="on"><i>☝</i>Select</button>
     <button data-tool="chop"><i>🪓</i>Chop</button>
     <button data-tool="forage"><i>🫐</i>Forage</button>
@@ -58,6 +60,7 @@
     <button data-tool="wall"><i>🧱</i>Wall</button>
     <button data-tool="shelter"><i>🛖</i>Shelter</button>
     <button data-tool="bed"><i>🛏</i>Bed</button>
+    <button data-tool="torch"><i>🏮</i>Lantern</button>
     <button data-tool="butcher"><i>🔪</i>Butcher</button>
     <button data-tool="hearth"><i>♨</i>Hearth</button>
     <button data-tool="table"><i>🪑</i>Table</button>
@@ -66,6 +69,8 @@
     <button data-tool="cancel"><i>✖</i>Cancel</button>
     <button data-tool="work" id="work-btn"><i>📋</i>Work</button>
     <button data-tool="colony"><i>☰</i>Menu</button>
+    </div>
+    <button id="tb-right" class="tb-arrow" type="button" aria-label="Scroll tools right">›</button>
   </div>
   <div id="hint"></div>
 </div>

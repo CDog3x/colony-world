@@ -17,8 +17,8 @@ export const TERRAIN_INFO = [
 ];
 
 // Thing kinds: blocking/standing objects, one per tile.
-export const K = { TREE: 1, BUSH: 2, BOULDER: 3, WALL: 4, DOOR: 5, BED: 6, FIRE: 7, CROP: 8, BP: 9, HEARTH: 10, BUTCHER: 11, GRAVE: 13, TABLE: 14, CHEST: 15 };
-export const ITEM = { WOOD: 'wood', STONE: 'stone', BERRY: 'berries', POTATO: 'potatoes', MEAL: 'meals', MEAT: 'meat', CARCASS: 'carcass', SIMPLE: 'meal_simple', STEW: 'stew', POULTICE: 'poultice', CLOAK: 'cloak', HIDE: 'hide', FISH: 'fish' };
+export const K = { TREE: 1, BUSH: 2, BOULDER: 3, WALL: 4, DOOR: 5, BED: 6, FIRE: 7, CROP: 8, BP: 9, HEARTH: 10, BUTCHER: 11, GRAVE: 13, TABLE: 14, CHEST: 15, TORCH: 16, HERB: 17 };
+export const ITEM = { WOOD: 'wood', STONE: 'stone', BERRY: 'berries', POTATO: 'potatoes', MEAL: 'meals', MEAT: 'meat', CARCASS: 'carcass', SIMPLE: 'meal_simple', STEW: 'stew', POULTICE: 'poultice', CLOAK: 'cloak', HIDE: 'hide', FISH: 'fish', HERB: 'herbs' };
 export const ITEM_INFO = {
   wood: { name: 'Wood', food: 0, color: '#a0703f', value: 1 },
   stone: { name: 'Granite chunk', food: 0, color: '#8a8a88', value: 1.5 },
@@ -35,9 +35,10 @@ export const ITEM_INFO = {
   cloak: { name: 'Warm cloak', food: 0, color: '#6A4A2A', value: 40 },
   hide: { name: 'Deer hide', food: 0, color: '#9C7046', value: 12 },
   fish: { name: 'Raw fish', food: 0.2, raw: true, meat: true, spoil: 2, color: '#7ea8ba', value: 2.5 },
+  herbs: { name: 'Wild herbs', food: 0, color: '#7ea66e', value: 4 },
 };
 export const FOOD_DAY = 0.87; // 1 colonist-day of food (sim/visitors.md §3)
-export const BUILDING_KINDS = new Set([K.BED, K.FIRE, K.HEARTH, K.BUTCHER, K.DOOR, K.TABLE, K.CHEST]);
+export const BUILDING_KINDS = new Set([K.BED, K.FIRE, K.HEARTH, K.BUTCHER, K.DOOR, K.TABLE, K.CHEST, K.TORCH]);
 
 export const BUILD = {
   wall: { kind: K.WALL, cost: 3, work: 90, name: 'Wood wall' },
@@ -50,6 +51,7 @@ export const BUILD = {
   butcher: { kind: K.BUTCHER, cost: 15, work: 200, w: 2, name: 'Butcher spot' },
   table: { kind: K.TABLE, cost: 8, work: 140, w: 2, name: 'Table & stools' },
   chest: { kind: K.CHEST, cost: 6, work: 120, name: 'Storage chest' },
+  torch: { kind: K.TORCH, cost: 3, work: 60, name: 'Lantern post' },
 };
 
 export class World {
@@ -134,6 +136,14 @@ export class World {
     this.addItem(ITEM.WOOD, sx - 5, sy - 3, 25);
     this.addItem(ITEM.WOOD, sx - 4, sy - 3, 25);
     this.addItem(ITEM.BERRY, sx - 3, sy - 3, 10);
+    // v0.19 #6: wild herb patches (hash2-seeded at end of generate so all prior thing IDs & rng stay identical)
+    for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) {
+      const i = this.idx(x, y), t = this.terrain[i];
+      if ((t !== T.GRASS && t !== T.LUSH) || this.thingAt[i] >= 0 || this.zone[i] !== 0) continue;
+      if (Math.hypot(x - sx, y - sy) > 6.5 && hash2(x, y, seed + 79) > 0.968) {
+        this.addThing({ kind: K.HERB, x, y, growth: 0.72 + hash2(y, x, seed + 83) * 0.28 });
+      }
+    }
     this.computeShade(0, 0, this.W - 1, this.H - 1);
     this.markAllDirty();
   }
@@ -169,7 +179,7 @@ export class World {
   }
   // Called by the sim for every step a colonist takes: frequently-walked tiles wear into dirt paths.
   step(x, y) {
-    const i = y * this.W + x; const v = ++this.wear[i]; if (v === 5 || v === 14) { this.path[i] = v === 5 ? 1 : 2; this.markDirty(x, y); }
+    const i = y * this.W + x; const v = ++this.wear[i]; if (v === 3 || v === 9) { this.path[i] = v === 3 ? 1 : 2; this.markDirty(x, y); }
     if (v > 60000) this.wear[i] = 60000;
   }
 
@@ -202,7 +212,7 @@ export class World {
       const ex = this.item(nx, ny);
       if (ex && !one && ex.type === type && ex.count < 75) { const add = Math.min(75 - ex.count, count); if (sp) ex.fresh = ((ex.fresh ?? 1) * ex.count + fresh * add) / (ex.count + add); ex.count += add; count -= add; if (count <= 0) return ex; continue; }
       if (ex) continue;
-      const th = this.thing(nx, ny); if (th && (th.kind === K.BP || th.kind === K.BED || th.kind === K.FIRE || th.kind === K.BUTCHER || th.kind === K.TABLE)) continue;
+      const th = this.thing(nx, ny); if (th && (th.kind === K.BP || th.kind === K.BED || th.kind === K.FIRE || th.kind === K.BUTCHER || th.kind === K.TABLE || th.kind === K.TORCH)) continue;
       const it = { id: this.items.length, type, x: nx, y: ny, count, alive: true }; if (sp) it.fresh = fresh;
       this.items.push(it); this.itemAt[this.idx(nx, ny)] = it.id; return it;
     }
@@ -217,7 +227,7 @@ export class World {
     if (!this.inb(x, y)) return 0;
     const i = this.idx(x, y); let c = TERRAIN_INFO[this.terrain[i]].walk; if (!c) return 0;
     const id = this.thingAt[i];
-    if (id >= 0) { const k = this.things[id].kind; if (k === K.WALL || k === K.BOULDER || k === K.HEARTH || k === K.GRAVE) return 0; if (k === K.TREE) c += 1.2; else if (k === K.BUSH) c += 0.6; else if (k === K.DOOR) c += 0.4; else if (k === K.BUTCHER) c += 1; else if (k === K.TABLE) c += 0.6; else if (k === K.CHEST) c += 0.4; }
+    if (id >= 0) { const k = this.things[id].kind; if (k === K.WALL || k === K.BOULDER || k === K.HEARTH || k === K.GRAVE) return 0; if (k === K.TREE) c += 1.2; else if (k === K.BUSH) c += 0.6; else if (k === K.DOOR) c += 0.4; else if (k === K.BUTCHER) c += 1; else if (k === K.TABLE) c += 0.6; else if (k === K.CHEST) c += 0.4; else if (k === K.TORCH) c += 0.3; }
     return c;
   }
   walkable(x, y) { return this.walkCost(x, y) > 0; }
