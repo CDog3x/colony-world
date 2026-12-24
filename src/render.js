@@ -590,6 +590,59 @@ export class Renderer {
   }
   golden(ver = 1) { const h = this.clockHour(), D = this.sim.fogD(), w = LV[ver].gold; return (smooth(w[0], w[1], h) * (1 - smooth(w[2], w[3], h)) + smooth(5.4, 6.3, h) * (1 - smooth(6.8, 7.8, h))) * (1 - this.sim.weather.cloud * 0.7) * (1 - 0.5 * D); }
 
+  // v0.20 #3: seasonal life, render-only and deterministic (hash of index + time; no sim RNG, no saves).
+  //  - Autumn: up to 14 small leaves drifting down across the view, swaying as they fall, tumbling (width oscillates).
+  //  - Winter / cold snaps: a faint breath puff from each awake colonist outdoors when the air is below 3 C.
+  drawSeasonLife(g, x0, y0, x1, y1) {
+    const s = this.sim, Z = this.cam.zoom, tm = this.time, vis = this.vision;
+    const sn = (LOOK ? LOOK.name : 'Spring').toLowerCase();
+    if ((sn.includes('autumn') || sn.includes('turning')) && s.weather.rain < 0.3 && !(s.snowCover > 0.3)) {
+      const cols = ['#c8702e', '#d8a23a', '#a8482a', '#c9b04a'];
+      const spanX = x1 - x0 + 2, spanY = y1 - y0 + 2, N = 14;
+      for (let i = 0; i < N; i++) {
+        const h1 = hash2(i, 3, 911), h2 = hash2(i, 7, 913), h3 = hash2(i, 11, 917);
+        const speed = 0.55 + h3 * 0.35; // tiles per second downward
+        const fall = (tm * speed + h2 * spanY) % spanY;
+        const wx = x0 - 1 + ((h1 * spanX + tm * (0.25 + h2 * 0.3) + Math.sin(tm * 1.3 + i) * 0.6) % spanX + spanX) % spanX;
+        const wy = y0 - 1 + fall;
+        if (vis.enabled && vis.at(wx, wy) < 0.3) continue;
+        const [sx, sy] = this.toScreen(wx, wy);
+        const r = Math.max(1.6, Z * 0.075), tumble = Math.abs(Math.cos(tm * 2.2 + i * 1.7));
+        g.save(); g.translate(sx, sy); g.rotate(tm * (0.8 + h1) + i);
+        g.globalAlpha = 0.85; g.fillStyle = cols[i % 4];
+        g.beginPath(); g.ellipse(0, 0, r * (0.35 + 0.65 * tumble), r * 0.55, 0, 0, 7); g.fill();
+        g.strokeStyle = 'rgba(60,30,12,0.55)'; g.lineWidth = Math.max(0.7, r * 0.18); g.stroke();
+        g.restore();
+      }
+      g.globalAlpha = 1;
+    }
+    const cold = s.outdoorTemp() < 3;
+    if (cold) {
+      const w = this.w;
+      for (const p of s.pawns) {
+        if (p.dead || p.asleep || p.downed) continue;
+        const px = lerp(p.px ?? p.x, p.x, 1), py = lerp(p.py ?? p.y, p.y, 1);
+        if (w.roof[w.idx(p.tx, p.ty)]) continue;
+        if (vis.enabled && vis.at(px + 0.5, py + 0.5) < 0.3) continue;
+        const pid = typeof p.id === 'number' ? p.id : 0;
+        const cyc = (tm * 0.42 + pid * 0.37) % 1; if (cyc > 0.6) continue; // a breath every ~2.4 s, visible for ~1.4 s
+        const u = cyc / 0.6, dir = p.dir || 'S';
+        const k = Math.max(Z, 30) / this.S;
+        const [sx, sy] = this.toScreen(px + 0.5, py + 0.5);
+        // mouth: sprite row ~40 -> about 0.36 tile above the tile centre
+        const mx = sx + (dir === 'E' ? 9 : dir === 'W' ? -9 : 0) * k, my = sy + Z * 0.3 - 42 * k;
+        const dx = dir === 'E' ? 1 : dir === 'W' ? -1 : dir === 'N' ? 0.25 : 0.55;
+        for (let j = 0; j < 3; j++) {
+          const uu = u - j * 0.14; if (uu <= 0) continue;
+          const bx = mx + dx * uu * 16 * k, by = my - uu * 9 * k - j * 1.5 * k;
+          const r = (2.8 + uu * 6.4) * k * (1 - j * 0.15);
+          g.fillStyle = `rgba(244,248,252,${(0.78 * (1 - uu * 0.8)).toFixed(3)})`;
+          g.beginPath(); g.arc(bx, by, r, 0, 7); g.fill();
+        }
+      }
+    }
+  }
+
   // ================= frame =================
   frame(dt, alpha) {
     const t0 = performance.now(); this.frameT0 = t0; this.time += dt; this.bakedThisFrame = 0; this.syncLook(); this.processDirty();
@@ -627,6 +680,7 @@ export class Renderer {
     this.drawObjects(g, x0, y0, x1, y1, alpha, dt);
     this.drawRoofs(g);
     this.drawWildlife(g, dt, x0, y0, x1, y1);
+    this.drawSeasonLife(g, x0, y0, x1, y1); // v0.20 #3: autumn drifting leaves + winter breath puffs (before the veil, so never-seen land stays veiled)
     this.vision.drawVeil(g); this.vision.drawLandmarks(g); // never-seen land: veil + landmarks, lit by the composite below (v0.5.2)
     this.drawLight(g);
     this.drawThreats(g); // v0.10: wolf eye-shine + hostile ring, after the grade (art/animals.md §3)
@@ -769,6 +823,40 @@ export class Renderer {
   drawSprite(g, f, X, Y, k, flip, skew) { // anchor (f.ox,f.oy) at screen (X,Y)
     const sc = this.scale; g.setTransform(sc * k * flip, 0, sc * k * skew, sc * k, sc * (X - k * flip * f.ox - k * skew * f.oy), sc * (Y - k * f.oy)); g.drawImage(f.canvas, 0, 0);
   }
+  // v0.20 perf: the v0.19 herb tuft (shadow, 5 stroked leaves, 3 blossoms) is rasterised once per zoom/growth/variant
+  // bucket into a small sprite and blitted with drawImage, instead of ~12 paths + saves per herb per frame.
+  herbSprite(Z, gr, h, sc) {
+    const gb = Math.round(Math.max(0, Math.min(1, gr)) * 12), zq = Math.round(Z * 2) / 2, hv = h > 0.45 ? 1 : 0, hr = Math.round(h * 8) / 8;
+    const key = zq + '|' + gb + '|' + hv + '|' + hr + '|' + sc.toFixed(3);
+    const cache = this._herbSprites || (this._herbSprites = new Map());
+    let sp = cache.get(key); if (sp) return sp;
+    if (cache.size > 400) cache.clear();
+    const gq = gb / 12, Zq = zq, s = (0.55 + gq * 0.55) * Zq;
+    const pad = s * 0.7 + 3;
+    const W = pad * 2, Hh = pad * 2;
+    const c = document.createElement('canvas'); c.width = Math.ceil(W * sc); c.height = Math.ceil(Hh * sc);
+    const q = c.getContext('2d'); q.setTransform(sc, 0, 0, sc, 0, 0);
+    const cx = pad, cy = pad;
+    q.fillStyle = 'rgba(18,28,12,0.34)'; q.beginPath(); q.ellipse(cx + Zq * 0.03, cy + Zq * 0.07, s * 0.34, s * 0.14, 0, 0, 7); q.fill();
+    const leaves = [-0.95, -0.5, -0.1, 0.3, 0.75];
+    for (let li = 0; li < leaves.length; li++) {
+      const ang = leaves[li] + (hr - 0.5) * 0.25, len = s * (0.3 + (li % 2) * 0.08);
+      q.save(); q.translate(cx, cy); q.rotate(ang);
+      q.fillStyle = li % 2 ? '#5a8852' : '#78a66c'; q.strokeStyle = 'rgba(20,34,16,0.72)'; q.lineWidth = Math.max(0.8, Zq * 0.02);
+      q.beginPath(); q.ellipse(0, -len * 0.5, s * 0.08, len * 0.52, 0, 0, 7); q.fill(); q.stroke();
+      q.restore();
+    }
+    if (gq >= 0.55) {
+      for (let bi = -1; bi <= 1; bi++) {
+        const bx = cx + bi * s * 0.15, by = cy - s * (0.3 + (bi === 0 ? 0.1 : 0.02));
+        q.fillStyle = (hv || bi !== 0) ? '#b28ce0' : '#ebd070';
+        q.beginPath(); q.arc(bx, by, Math.max(1.5, s * 0.075), 0, 7); q.fill();
+        q.fillStyle = '#efe2ff'; q.beginPath(); q.arc(bx - s * 0.02, by - s * 0.02, Math.max(0.8, s * 0.03), 0, 7); q.fill();
+      }
+    }
+    sp = { c, ax: pad, ay: pad, w: W, h: Hh };
+    cache.set(key, sp); return sp;
+  }
   drawObjects(g, x0, y0, x1, y1, alpha, dt) {
     this._openDoors = null;
     const w = this.w, s = this.sim, Z = this.cam.zoom, S = this.S, tm = this.time, sc = this.scale; const k = Z / S;
@@ -818,26 +906,10 @@ export class Renderer {
           case K.TABLE: POL.drawTable(g, sx, sy, Z); break;
           case K.CHEST: POL.drawChest(g, sx, sy, Z, w.itemAt[w.idx(x, y)] >= 0); break;
           case K.TORCH: POL.drawLantern(g, sx, sy, Z, 1 - s.daylight() > 0.2, tm); break;
-          case K.HERB: { // v0.19 #6: wild sage & lavender herb tuft
-            const gr = th.growth ?? 1, h = hash2(x, y, 79), cx = sx + Z * 0.5, cy = sy + Z * 0.62;
-            const sc = (0.55 + gr * 0.55) * Z;
-            g.fillStyle = 'rgba(18,28,12,0.34)'; g.beginPath(); g.ellipse(cx + Z * 0.03, cy + Z * 0.07, sc * 0.34, sc * 0.14, 0, 0, 7); g.fill();
-            const leaves = [-0.95, -0.5, -0.1, 0.3, 0.75];
-            for (let li = 0; li < leaves.length; li++) {
-              const ang = leaves[li] + (h - 0.5) * 0.25, len = sc * (0.3 + (li % 2) * 0.08);
-              g.save(); g.translate(cx, cy); g.rotate(ang);
-              g.fillStyle = li % 2 ? '#5a8852' : '#78a66c'; g.strokeStyle = 'rgba(20,34,16,0.72)'; g.lineWidth = Math.max(0.8, Z * 0.02);
-              g.beginPath(); g.ellipse(0, -len * 0.5, sc * 0.08, len * 0.52, 0, 0, 7); g.fill(); g.stroke();
-              g.restore();
-            }
-            if (gr >= 0.55) {
-              for (let bi = -1; bi <= 1; bi++) {
-                const bx = cx + bi * sc * 0.15, by = cy - sc * (0.3 + (bi === 0 ? 0.1 : 0.02));
-                g.fillStyle = (h > 0.45 || bi !== 0) ? '#b28ce0' : '#ebd070';
-                g.beginPath(); g.arc(bx, by, Math.max(1.5, sc * 0.075), 0, 7); g.fill();
-                g.fillStyle = '#efe2ff'; g.beginPath(); g.arc(bx - sc * 0.02, by - sc * 0.02, Math.max(0.8, sc * 0.03), 0, 7); g.fill();
-              }
-            }
+          case K.HERB: { // v0.19 #6: wild sage & lavender herb tuft (v0.20: drawn from a cached sprite; same look, far cheaper)
+            const gr = th.growth ?? 1, h = hash2(x, y, 79);
+            const sp = this.herbSprite(Z, gr, h, this.scale);
+            g.drawImage(sp.c, sx + Z * 0.5 - sp.ax, sy + Z * 0.62 - sp.ay, sp.w, sp.h);
             break;
           }
         }
@@ -1093,15 +1165,36 @@ export class Renderer {
         g.beginPath(); g.moveTo(cx - 10 * k, armY); g.lineTo(cx - 15 * k, armY - lift); g.moveTo(cx + 10 * k, armY); g.lineTo(cx + 15 * k, armY - lift); g.stroke();
       }
     }
-    if (p.cloak && !p.kind) { // v0.19 #5: warm hide cloak mantle + fluffy fur collar on shoulders
-      const sy = fy + (40 + PAWN_OY) * k + (seated ? f.height * k * 0.08 : 0);
-      g.fillStyle = '#6e472b'; g.strokeStyle = 'rgba(26,18,12,0.88)'; g.lineWidth = Math.max(1.1, 1.8 * k);
-      g.beginPath(); g.ellipse(cx, sy + 5 * k, 13.5 * k, 7.5 * k, 0, 0, Math.PI); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = '#dfc89e';
-      g.beginPath(); g.ellipse(cx, sy + 1.5 * k, 12.2 * k, 4.4 * k, 0, 0, 7); g.fill(); g.stroke();
-      g.fillStyle = '#efe0be';
-      g.beginPath(); g.ellipse(cx - 5 * k, sy + 0.8 * k, 3.6 * k, 2.2 * k, 0, 0, 7);
-      g.ellipse(cx + 5 * k, sy + 0.8 * k, 3.6 * k, 2.2 * k, 0, 0, 7); g.fill();
+    if (p.cloak && !p.kind) { // v0.20 #2: fur cloak. v0.19's oval sat at sprite rows ~50-64 (mid-torso, read as a bowl in the hands);
+      // anchor on sprite rows instead: chestnut shoulder mantle + side panels, cream fur ruff around the neck (rows ~42-50).
+      const fyT = fy + (seated ? f.height * k * 0.08 : 0);
+      const Y = r => fyT + r * k, OL = 'rgba(26,18,12,0.9)';
+      const dir = p.dir || 'S', side = dir === 'E' ? 1 : dir === 'W' ? -1 : 0;
+      const X = u => cx + u * k * (side || 1) * (side ? 1 : 1);
+      g.lineJoin = 'round'; g.strokeStyle = OL; g.lineWidth = Math.max(1.1, 1.7 * k);
+      // chestnut mantle over the shoulders and down both sides to the hips
+      g.fillStyle = '#6e472b';
+      g.beginPath();
+      g.moveTo(cx - 15.5 * k, Y(66)); g.lineTo(cx - 15.5 * k, Y(52));
+      g.quadraticCurveTo(cx - 15 * k, Y(46), cx - 7 * k, Y(44.5)); g.lineTo(cx + 7 * k, Y(44.5));
+      g.quadraticCurveTo(cx + 15 * k, Y(46), cx + 15.5 * k, Y(52)); g.lineTo(cx + 15.5 * k, Y(66));
+      g.lineTo(cx + 9.5 * k, Y(66)); g.lineTo(cx + 9.5 * k, Y(52)); g.lineTo(cx - 9.5 * k, Y(52)); g.lineTo(cx - 9.5 * k, Y(66));
+      g.closePath(); g.fill(); g.stroke();
+      if (dir !== 'N') { // front clasp
+        g.fillStyle = '#caa25a'; g.beginPath(); g.arc(cx, Y(51.5), Math.max(1, 1.8 * k), 0, 7); g.fill();
+      }
+      // cream fur ruff around the neck: a bumpy ring of tufts
+      g.fillStyle = '#e6d3aa';
+      g.beginPath();
+      const tufts = 9, rx = 11.5 * k, ry = 4.6 * k, ny = Y(46.2);
+      for (let i = 0; i <= tufts * 2; i++) {
+        const a = Math.PI * i / tufts, rr = i % 2 ? 0.82 : 1.08;
+        const px = cx + Math.cos(a) * rx * rr, py = ny + Math.sin(a) * ry * rr;
+        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#f3e6c6';
+      g.beginPath(); g.ellipse(cx - 5.5 * k, ny - 0.6 * k, 3.4 * k, 1.8 * k, -0.2, 0, 7); g.ellipse(cx + 5.5 * k, ny - 0.6 * k, 3.4 * k, 1.8 * k, 0.2, 0, 7); g.fill();
     }
     if (p.tool && p.workAnim && p.tool !== 'eat') this.drawTool(g, p, cx, fy + PAWN_OY * k, k, false);
     const cv = p.carry || (p.bag && p.bag.length ? p.bag[p.bag.length - 1] : null); // v0.11: a cook's ingredient bag shows as the last thing picked up

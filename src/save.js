@@ -129,7 +129,7 @@ export function snapshot(sim, R = null) {
   const thing = t => { const o = { ...t }; delete o.id; return o; }; // dead ones too: a saved job may still point at one
   const pawn = p => { const o = {}; for (const k in p) if (!PAWN_SKIP.has(k) && k[0] !== '_') o[k] = p[k]; o.bed = p.bed ? p.bed.id : null; if (p.watch) { const { o: _o, ...wt } = p.watch; o.watch = wt; } return structuredClone(o); };
   return {
-    game: 'colony-world', v: SAVE_VERSION, app: 'v0.19', seed: w.seed, savedAt: Date.now(),
+    game: 'colony-world', v: SAVE_VERSION, app: 'v0.20', seed: w.seed, savedAt: Date.now(),
     sim: { minute: sim.minute, rng: sim.rng.state(), weather: { ...sim.weather }, wetness: sim.wetness, wind: sim.wind, coldSnapUntil: sim.coldSnapUntil, heatWaveUntil: sim.heatWaveUntil, events: [...sim.events], nextEvent: sim.nextEvent,
       res: [...sim.res], pathBudget: sim.pathBudget, pendingBP: structuredClone(sim.pendingBP), stats: { ...sim.stats, expanded: sim.pf.expanded }, levelUps: structuredClone(sim.levelUps), levelSeq: sim.levelSeq || 0, sightLogNext: sim.sightLogNext || 0,
       logs: structuredClone(sim.logs || []), letters: structuredClone(sim.letters || []) },
